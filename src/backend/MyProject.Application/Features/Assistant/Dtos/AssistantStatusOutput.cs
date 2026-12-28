@@ -13,6 +13,16 @@ public sealed record AssistantStatusOutput(bool IsAvailable, string? Model)
     public Dictionary<string, string[]>? Models { get; init; }
     /// <summary>Models allowed with a personal credential.</summary>
     public Dictionary<string, string[]>? PersonalModels { get; init; }
+    /// <summary>Approved models payable by this workspace.</summary>
+    public Dictionary<string, string[]>? WorkspaceModels { get; init; }
+    /// <summary>Revision of each available workspace credential.</summary>
+    public Dictionary<string, Guid>? WorkspaceKeyRevisions { get; init; }
+    /// <summary>Revision of each available platform credential.</summary>
+    public Dictionary<string, Guid>? PlatformKeyRevisions { get; init; }
+    /// <summary>Visible models requiring the premium grant.</summary>
+    public Dictionary<string, string[]>? PremiumModels { get; init; }
+    /// <summary>Visible models requiring the restricted grant.</summary>
+    public Dictionary<string, string[]>? RestrictedModels { get; init; }
     /// <summary>The caller can explicitly save conversations.</summary>
     public bool HistoryEnabled { get; init; }
     /// <summary>Questions reserved for this user today.</summary>

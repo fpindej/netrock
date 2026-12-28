@@ -1121,6 +1121,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/assistant/workspace-keys/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Tests a saved workspace key with one billable request.
+		 * @description Owners only. Sends a fixed question, reserves all four quotas and discards the reply.
+		 */
+		post: operations['WorkspaceAssistantKeys_TestWorkspaceKey'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users': {
 		parameters: {
 			query?: never;
@@ -2165,6 +2185,18 @@ export interface components {
 			provider?: null | string;
 			/** @description Exact approved model identifier. */
 			model?: null | string;
+			/** @description Explicit payer. Supply together with CredentialRevision and omit PersonalKeyRevision. */
+			fundingSource?: null | components['schemas']['AssistantFundingSource'];
+			/**
+			 * Format: uuid
+			 * @description The selected provider credential's exact revision from the current catalog or personal keys.
+			 */
+			credentialRevision?: null | string;
+			/**
+			 * Format: uuid
+			 * @description Only after confirming a replacement for the same payer and destination in a saved chat.
+			 */
+			previousCredentialRevision?: null | string;
 			/**
 			 * Format: uuid
 			 * @description Use only this revision of the caller’s personal key.
@@ -2313,6 +2345,8 @@ export interface components {
 			canRestoreEnvironmentKey: boolean;
 			/** @description Whether personal keys are on for users, after server policy. */
 			personalKeysEnabled: boolean;
+			/** @description Server policy permits workspace funding. Discloses no workspace connections. */
+			workspaceKeysAllowed?: null | boolean;
 			/** @description Whether server policy lets the operator turn personal keys on. */
 			canEnablePersonalKeys: boolean;
 		};
@@ -2329,6 +2363,13 @@ export interface components {
 			model: null | string;
 			personal: boolean;
 			turns: components['schemas']['AssistantTurnResponse'][];
+			/** @description Bound payer, or null until the first turn. */
+			fundingSource?: null | components['schemas']['AssistantFundingSource'];
+			/**
+			 * Format: uuid
+			 * @description Credential selected for the saved conversation, absent on older chats.
+			 */
+			credentialRevision?: null | string;
 		};
 		/** @description Conversation metadata for the sidebar, without question or answer bodies. */
 		AssistantConversationSummaryResponse: {
@@ -2342,7 +2383,16 @@ export interface components {
 			provider: null | string;
 			model: null | string;
 			personal: boolean;
+			/** @description Bound payer, or null until the first turn. */
+			fundingSource?: null | components['schemas']['AssistantFundingSource'];
+			/**
+			 * Format: uuid
+			 * @description Credential selected for the saved conversation, absent on older chats.
+			 */
+			credentialRevision?: null | string;
 		};
+		/** @enum {string} */
+		AssistantFundingSource: 'Platform' | 'Workspace' | 'Personal';
 		/** @description Owned conversations and the number of inactive days before expiry. */
 		AssistantHistoryResponse: {
 			/** Format: int32 */
@@ -2398,6 +2448,26 @@ export interface components {
 			};
 			/** @description Models allowed with a personal credential. */
 			personalModels?: null | {
+				[key: string]: string[];
+			};
+			/** @description Approved models payable by this workspace. */
+			workspaceModels?: null | {
+				[key: string]: string[];
+			};
+			/** @description Revision of each available workspace credential. */
+			workspaceKeyRevisions?: null | {
+				[key: string]: string;
+			};
+			/** @description Revision of each available platform credential. */
+			platformKeyRevisions?: null | {
+				[key: string]: string;
+			};
+			/** @description Visible models requiring the premium grant. */
+			premiumModels?: null | {
+				[key: string]: string[];
+			};
+			/** @description Visible models requiring the restricted grant. */
+			restrictedModels?: null | {
 				[key: string]: string[];
 			};
 			/** @description The caller can explicitly save conversations. */
@@ -3457,6 +3527,25 @@ export interface components {
 		};
 		/** Format: binary */
 		Stream: string;
+		/** @description One confirmed, billable test of the selected saved workspace credential. */
+		TestAssistantWorkspaceKeyRequest: {
+			/**
+			 * Format: uuid
+			 * @description Owner membership that confirmed the test.
+			 */
+			expectedMembershipId: string;
+			/**
+			 * Format: uuid
+			 * @description Saved workspace credential revision.
+			 */
+			expectedRevision: string;
+			/** @description Server-approved provider. */
+			provider: string;
+			/** @description Exact model shown before confirming the charge. */
+			model: string;
+			/** @description Must be true to authorize the workspace charge. */
+			confirmBillable: boolean;
+		};
 		/** @description Request to disable two-factor authentication for the current user. */
 		TwoFactorDisableRequest: {
 			/** @description The user's current password for confirmation. */
@@ -8477,6 +8566,93 @@ export interface operations {
 			};
 			/** @description Stale revision or busy workspace (assistant_configuration_conflict, workspace_change_busy). */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceAssistantKeys_TestWorkspaceKey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TestAssistantWorkspaceKeyRequest'];
+			};
+		};
+		responses: {
+			/** @description The selected connection answered successfully. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid selection, confirmation or budget (validation_failed, bad_request, assistant_quota_exceeded). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace owner and assistant access required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or selected credential unavailable (not_found, assistant_not_available). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Reservation conflict (assistant_reservation_conflict). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Provider failed (assistant_provider_failed, assistant_no_answer). */
+			424: {
 				headers: {
 					[name: string]: unknown;
 				};

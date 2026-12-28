@@ -32,6 +32,8 @@ public sealed class AssistantConfigurationResponse
     /// <summary>Whether personal keys are on for users, after server policy.</summary>
     public bool PersonalKeysEnabled { get; init; }
 
+    /// <summary>Server policy permits workspace funding. Discloses no workspace connections.</summary>
+    public bool? WorkspaceKeysAllowed { get; init; }
     /// <summary>Whether server policy lets the operator turn personal keys on.</summary>
     public bool CanEnablePersonalKeys { get; init; }
 }

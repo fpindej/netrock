@@ -39,3 +39,33 @@ public sealed class ChangeAssistantWorkspaceKeyRequestValidator : AbstractValida
             .WithMessage("Supply a printable ASCII key without spaces only when saving.");
     }
 }
+
+/// <summary>One confirmed, billable test of the selected saved workspace credential.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class TestAssistantWorkspaceKeyRequest
+{
+    /// <summary>Owner membership that confirmed the test.</summary>
+    public required Guid ExpectedMembershipId { get; init; }
+    /// <summary>Saved workspace credential revision.</summary>
+    public required Guid ExpectedRevision { get; init; }
+    /// <summary>Server-approved provider.</summary>
+    public required string Provider { get; init; }
+    /// <summary>Exact model shown before confirming the charge.</summary>
+    public required string Model { get; init; }
+    /// <summary>Must be true to authorize the workspace charge.</summary>
+    public required bool ConfirmBillable { get; init; }
+}
+
+/// <summary>Require the owner to confirm one exact connection.</summary>
+public sealed class TestAssistantWorkspaceKeyRequestValidator : AbstractValidator<TestAssistantWorkspaceKeyRequest>
+{
+    /// <summary>Validate the selection before reserving any usage.</summary>
+    public TestAssistantWorkspaceKeyRequestValidator()
+    {
+        RuleFor(x => x.ExpectedMembershipId).NotEmpty();
+        RuleFor(x => x.ExpectedRevision).NotEmpty();
+        RuleFor(x => x.Provider).NotEmpty().MaximumLength(128);
+        RuleFor(x => x.Model).NotEmpty().MaximumLength(128);
+        RuleFor(x => x.ConfirmBillable).Equal(true);
+    }
+}

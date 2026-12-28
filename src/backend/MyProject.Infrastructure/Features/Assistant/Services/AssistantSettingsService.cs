@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MyProject.Application.Cryptography;
 using MyProject.Application.Tenancy;
@@ -34,7 +35,8 @@ internal sealed partial class AssistantSettingsService(
     ILogger<AssistantSettingsService> logger,
     AssistantPersonalKeyService? personalKeys = null,
     WorkspaceAssistantAccess? workspace = null,
-    PlatformAssistantAccess? platform = null) : IAssistantSettingsService
+    PlatformAssistantAccess? platform = null,
+    AssistantWorkspaceKeyCodec? workspaceKeys = null) : IAssistantSettingsService
 {
     private const int MaxWriteAttempts = 3;
 
@@ -69,6 +71,7 @@ internal sealed partial class AssistantSettingsService(
                 KeyProviders = CredentialProviders(setting),
                 PersonalKeysEnabled = options.Value.PersonalKeysOn(setting?.PersonalKeysEnabled),
                 CanEnablePersonalKeys = options.Value.CanEnablePersonalKeys,
+                WorkspaceKeysAllowed = options.Value.Enabled && options.Value.AllowWorkspaceKeys,
                 ModelGrants = catalog.ToDictionary(pair => pair.Key, pair =>
                     pair.Value.Models.ToDictionary(model => model, model => pair.Value.RequiredGrants(model).ToArray()))
             }
@@ -78,7 +81,7 @@ internal sealed partial class AssistantSettingsService(
     private AssistantAvailability Availability(AssistantSetting? row, bool enabled)
     {
         var configured = options.Value.Enabled && options.Value.Catalog().Any(pair =>
-            options.Value.PersonalKeysOn(row?.PersonalKeysEnabled) || Resolve(row, pair.Key, pair.Value.Models[0]).IsConfigured);
+            options.Value.AllowWorkspaceKeys || options.Value.PersonalKeysOn(row?.PersonalKeysEnabled) || Resolve(row, pair.Key, pair.Value.Models[0]).IsConfigured);
         return AssistantAvailabilityRules.Resolve(options.Value.Enabled, configured, enabled);
     }
 
@@ -95,6 +98,15 @@ internal sealed partial class AssistantSettingsService(
         var row = grant.Deployment;
         var models = new Dictionary<string, string[]>();
         var personal = new Dictionary<string, string[]>();
+        var funded = new Dictionary<string, string[]>();
+        var revisions = new Dictionary<string, Guid>();
+        var platformRevisions = new Dictionary<string, Guid>();
+        var premium = new Dictionary<string, string[]>();
+        var restricted = new Dictionary<string, string[]>();
+        var saved = grant.WorkspaceKeys && workspaceKeys is not null
+            ? await dbContext.Set<AssistantWorkspaceKey>().AsNoTracking()
+                .Where(x => x.TenantId == grant.TenantId && x.EncryptedKey != null).ToDictionaryAsync(x => x.Provider, ct)
+            : new Dictionary<string, AssistantWorkspaceKey>();
         foreach (var (name, destination) in options.Value.Catalog())
         {
             var allowed = destination.Models.Where(model => destination.RequiredGrants(model).All(grant.Allows)).ToArray();
@@ -114,21 +126,39 @@ internal sealed partial class AssistantSettingsService(
             if (valid && shared.Length > 0)
             {
                 models[name] = shared;
+                platformRevisions[name] = grant.PlatformKeyRevision(name, destination);
             }
             if (grant.PersonalKeys)
             {
                 personal[name] = allowed;
             }
+            if (shared.Length > 0 && saved.TryGetValue(name, out var key) && cache.GetOrCreate(
+                (typeof(AssistantWorkspaceKey), grant.TenantId, name, key.Revision, key.EncryptedKey, destination.BaseUrl,
+                    destination.Protocol), entry =>
+                {
+                    entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
+                    return workspaceKeys?.Open(key, destination) is not null;
+                }))
+            {
+                funded[name] = shared;
+                revisions[name] = key.Revision;
+            }
+            var visible = personal.GetValueOrDefault(name) ?? models.GetValueOrDefault(name) ?? funded.GetValueOrDefault(name);
+            if (visible is not null)
+            {
+                premium[name] = visible.Intersect(destination.PremiumModels).ToArray();
+                restricted[name] = visible.Intersect(destination.RestrictedModels).ToArray();
+            }
         }
 
-        if (models.Count == 0 && personal.Count == 0)
+        if (models.Count == 0 && personal.Count == 0 && funded.Count == 0)
         {
             return new AssistantStatusOutput(false, null);
         }
 
         var preferred = row.Provider ?? AssistantOptions.DefaultProvider;
-        var provider = models.ContainsKey(preferred) ? preferred : models.Keys.FirstOrDefault() ?? personal.Keys.First();
-        var choices = models.GetValueOrDefault(provider) ?? personal[provider];
+        var provider = models.ContainsKey(preferred) ? preferred : models.Keys.FirstOrDefault() ?? personal.Keys.FirstOrDefault() ?? funded.Keys.First();
+        var choices = models.GetValueOrDefault(provider) ?? personal.GetValueOrDefault(provider) ?? funded[provider];
         var selected = row.Model ?? options.Value.Model;
         var model = provider == preferred && choices.Contains(selected) ? selected : choices[0];
         var today = Today;
@@ -154,6 +184,11 @@ internal sealed partial class AssistantSettingsService(
             Provider = provider,
             Models = models,
             PersonalModels = personal,
+            WorkspaceModels = funded,
+            WorkspaceKeyRevisions = revisions,
+            PlatformKeyRevisions = platformRevisions,
+            PremiumModels = premium,
+            RestrictedModels = restricted,
             MembershipId = grant.MembershipId,
             SharedLimitReached = sharedLimitReached,
             UsedToday = used,
@@ -200,6 +235,28 @@ internal sealed partial class AssistantSettingsService(
         return row is null ? null : Others(row)?.GetValueOrDefault(provider);
     }
 
+    /// <summary>
+    /// Bind an explicit platform selection to the effective stored connection or environment default.
+    /// Key the revision so the public token cannot be used as a fingerprint of a provider secret.
+    /// </summary>
+    internal static Guid PlatformKeyRevision(AssistantSetting row, AssistantOptions defaults, string provider,
+        AssistantDestination destination)
+    {
+        var stored = Stored(row, provider);
+        var input = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Purpose = "assistant-platform-revision/v1",
+            Provider = provider,
+            destination.BaseUrl,
+            destination.Protocol,
+            Stored = stored,
+            EnvironmentKey = stored is { Destination: null } && provider == AssistantOptions.DefaultProvider
+                ? defaults.ApiKey : null
+        });
+        var tag = HMACSHA256.HashData(Encoding.UTF8.GetBytes(defaults.EncryptionKey), input);
+        return new Guid(tag.AsSpan(0, 16));
+    }
+
     private sealed class Credential
     {
         public required string Provider { get; init; }
@@ -210,7 +267,8 @@ internal sealed partial class AssistantSettingsService(
 
     private DateOnly Today => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
 
-    private AssistantOptions Resolve(AssistantSetting? row, string? name = null, string? selected = null, string? personalKey = null)
+    private AssistantOptions Resolve(AssistantSetting? row, string? name = null, string? selected = null,
+        AssistantFundingSource source = AssistantFundingSource.Platform, string? selectedKey = null)
     {
         var defaults = options.Value;
         var provider = name ?? row?.Provider ?? AssistantOptions.DefaultProvider;
@@ -222,9 +280,10 @@ internal sealed partial class AssistantSettingsService(
 
         var key = string.Empty;
         var stored = Stored(row, provider);
-        if (personalKey is not null)
+        if (source != AssistantFundingSource.Platform)
         {
-            key = personalKey;
+            // Never consult a platform credential when the member chose a different payer.
+            key = selectedKey ?? string.Empty;
         }
         else if (stored is { Destination: null } && provider == AssistantOptions.DefaultProvider)
         {

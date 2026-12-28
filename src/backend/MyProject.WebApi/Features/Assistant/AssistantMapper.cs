@@ -19,6 +19,9 @@ internal static class AssistantMapper
         {
             Provider = request.Provider,
             Model = request.Model,
+            FundingSource = request.FundingSource,
+            CredentialRevision = request.CredentialRevision,
+            PreviousCredentialRevision = request.PreviousCredentialRevision,
             PersonalKeyRevision = request.PersonalKeyRevision,
             ConversationId = request.ConversationId
         };
@@ -40,6 +43,11 @@ internal static class AssistantMapper
             Model = output.Model,
             Models = output.Models,
             PersonalModels = output.PersonalModels,
+            WorkspaceModels = output.WorkspaceModels,
+            WorkspaceKeyRevisions = output.WorkspaceKeyRevisions,
+            PlatformKeyRevisions = output.PlatformKeyRevisions,
+            PremiumModels = output.PremiumModels,
+            RestrictedModels = output.RestrictedModels,
             HistoryEnabled = output.HistoryEnabled,
             MembershipId = output.MembershipId,
             SharedLimitReached = output.SharedLimitReached,

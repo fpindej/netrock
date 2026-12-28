@@ -206,6 +206,9 @@ echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate
 # Only the two private exports are modified, after generating all migrations.
 CUTOVER=src/backend/database/workspace-cutover.sql
 has_cutover() { git -C "$REPO" cat-file -e "$TO_SHA:$CUTOVER" 2>/dev/null; }
+if [ -f "$OLD/$CUTOVER" ]; then
+    (cd "$OLD" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore -o "$WORK/release-owner")
+fi
 for app in "$OLD" "$NEW"; do
     api="$app/src/backend/$NAME.WebApi"
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
@@ -273,6 +276,27 @@ mkdir "$R"
 step "Apply $FROM Initial and the populated fixture"
 apply_sql upgraded "$SQL/old-initial.sql"
 apply_sql upgraded "$FIXTURE"
+if [ -f "$OLD/$CUTOVER" ]; then
+    # A v3 installation already has a workspace and must never repeat the legacy cutover.
+    psql_db upgraded <<'SQL'
+DO $$
+DECLARE
+    tenant uuid := gen_random_uuid();
+    member uuid := gen_random_uuid();
+    local_role uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO auth."Workspaces" VALUES (tenant, 'Synthetic workspace', 'Active');
+    INSERT INTO auth."WorkspaceInstallation" VALUES (true, tenant, false);
+    INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended") VALUES
+        (tenant, gen_random_uuid(), '00000000-0000-4000-8000-000000000204', true, false),
+        (tenant, member, '00000000-0000-4000-8000-000000000203', false, false);
+    INSERT INTO auth."WorkspaceRoles" VALUES (tenant, local_role, 'Assistant', 'ASSISTANT', 10);
+    INSERT INTO auth."WorkspaceRolePermissions" VALUES (tenant, local_role, 'assistant.use');
+    INSERT INTO auth."WorkspaceRoleAssignments" ("TenantId", "MembershipId", "RoleId") VALUES (tenant, member, local_role);
+    INSERT INTO auth."AssistantWorkspacePolicies" VALUES (tenant, gen_random_uuid(), true, false, false, 40, 4);
+END $$;
+SQL
+fi
 fingerprint upgraded >"$R/before.txt"
 grants upgraded >"$R/grants-before.txt"
 cat "$R/before.txt"
@@ -283,12 +307,12 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 # Reuse PostgreSQL's isolated loopback. Never pass a database URL from the host.
 check_seeder() {
     local app=$1 snapshot=$2 database=${3:-upgraded} login=postgres password=$pg_password
-    if [ "$snapshot" = after ] && git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+    if [ -f "$app/src/backend/database/verify-workspace-directory.sql" ]; then
         login=directory_runtime
         password=$runtime_password
     fi
     local expected='Database initialization completed' require_cutover=0
-    if [ "$snapshot" = after ] && has_cutover; then
+    if [ "$snapshot" = after ] && has_cutover && [ ! -f "$OLD/$CUTOVER" ]; then
         expected='Startup refused before workspace cutover'
         require_cutover=1
     fi
@@ -311,8 +335,36 @@ check_seeder() {
     echo "ok: $expected, all rows and grants preserved ($snapshot)"
 }
 
+run_preparation() {
+    ConnectionStrings__Database="Host=127.0.0.1;Database=${3:-deployed};Username=${4:-deployment_owner};Password=$owner_password" \
+        docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+        -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
+        -e DatabasePreparation__InitializeMultipleWorkspaces="${2:-false}" \
+        -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
+        -v "$WORK/${5:-owner}:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1
+}
+owner_password=$(openssl rand -hex 24)
 step 'Run the release startup seeder before backup'
-check_seeder "$OLD" before
+if [ -f "$OLD/$CUTOVER" ]; then
+    # Current releases require forced policies and a restricted runtime login.
+    # Prepare a clone, leaving the raw migration schema untouched for the EF parity and restore checks.
+    OWNER_PASSWORD=$owner_password RUNTIME_PASSWORD=$runtime_password docker exec -i -e OWNER_PASSWORD -e RUNTIME_PASSWORD \
+        "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+\getenv owner_password OWNER_PASSWORD
+\getenv runtime_password RUNTIME_PASSWORD
+CREATE ROLE release_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE directory_runtime LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS PASSWORD :'runtime_password';
+CREATE DATABASE baseline OWNER release_owner;
+SQL
+    docker exec "$CONTAINER" pg_dump -U postgres -d upgraded -Fc -f /tmp/baseline.dump
+    docker exec "$CONTAINER" pg_restore -U postgres -d baseline --role=release_owner --exit-on-error --no-owner /tmp/baseline.dump
+    run_preparation false false baseline release_owner release-owner || { tail -n 20 "$LOG" >&2; fail 'release preparation'; }
+    check_seeder "$OLD" before baseline
+else
+    check_seeder "$OLD" before
+fi
 
 step 'Back up before migrating'
 docker exec "$CONTAINER" pg_dump -U postgres -d upgraded -Fc -f /tmp/before-upgrade.dump
@@ -324,6 +376,18 @@ fingerprint upgraded >"$R/after.txt"
 grants upgraded >"$R/grants-after.txt"
 echo "history: $(history upgraded)"
 [ "$(history upgraded)" = "$OLD_INITIAL $(basename "$UPGRADE_CS" .cs)" ] || fail 'unexpected migration history'
+
+if [ -f "$OLD/$CUTOVER" ]; then
+    step "Upgrade the installation already secured by $FROM"
+    for attempt in 1 2; do
+        run_preparation false false baseline release_owner ||
+            { tail -n 20 "$LOG" >&2; fail "in-place preparation attempt $attempt"; }
+        [ "$(history baseline)" = "$(history upgraded)" ] || fail 'in-place migration history mismatch'
+        check_seeder "$NEW" after baseline
+    done
+    query postgres 'DROP DATABASE baseline' >/dev/null
+    query postgres 'DROP ROLE directory_runtime, release_owner' >/dev/null
+fi
 
 step 'Retained data and stored grants'
 diff "$R/before.txt" "$R/after.txt" >"$WORK/table.diff" || [ "$?" = 1 ] || fail 'could not compare table fingerprints'
@@ -516,7 +580,18 @@ SQL
         schema "$db" >"$R/protected-$db.sql"
     done
     for db in upgraded restored; do
-        diff -u "$R/protected-fresh.sql" "$R/protected-$db.sql" || fail "protected schema differs on $db"
+        if [ "$db" = restored ] && [ -f "$OLD/$CUTOVER" ]; then
+            # pg_restore rewrites varchar-array CHECK casts (one array cast becomes one per element).
+            # Reparse both full schemas in PostgreSQL before comparing. Keep the raw EF comparison above.
+            for source in fresh restored; do
+                query postgres "CREATE DATABASE canonical_$source" >/dev/null
+                apply_sql "canonical_$source" "$R/protected-$source.sql"
+                schema "canonical_$source" >"$WORK/canonical-$source.sql"
+            done
+            diff -u "$WORK/canonical-fresh.sql" "$WORK/canonical-restored.sql" || fail 'restored schema differs after reparse'
+        else
+            diff -u "$R/protected-fresh.sql" "$R/protected-$db.sql" || fail "protected schema differs on $db"
+        fi
         fingerprint "$db" | diff "$R/after.txt" - || fail "policy installation changed data on $db"
     done
     echo 'ok: forced directory policies on fresh, upgraded and restored schemas, existing rows unchanged'
@@ -527,23 +602,12 @@ check_seeder "$NEW" after
 check_seeder "$NEW" after
 
 step 'Rehearse the actual owner command on a separate copy of the populated backup'
-owner_password=$(openssl rand -hex 24)
 OWNER_PASSWORD=$owner_password docker exec -i -e OWNER_PASSWORD "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
 \getenv password OWNER_PASSWORD
 CREATE ROLE deployment_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
 CREATE DATABASE deployed OWNER deployment_owner;
 SQL
 docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
-run_preparation() {
-    ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
-        docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
-        -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
-        -e DatabasePreparation__InitializeMultipleWorkspaces="${2:-false}" \
-        -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
-        -v "$WORK/owner:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
-        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1
-}
 prepare_deployed() {
     run_preparation "$1" || { tail -n 20 "$LOG" >&2; fail "owner preparation with jobs=$1"; }
 }
@@ -551,13 +615,19 @@ for attempt in 1 2; do
     echo "preparing deployment attempt $attempt"
     prepare_deployed false
     [ "$(history deployed)" = "$(history upgraded)" ] || fail 'owner migration history mismatch'
-    schema deployed | diff -u "$R/protected-upgraded.sql" - || fail 'owner command and offline schemas differ'
+    schema deployed | diff -u "$R/protected-restored.sql" - || fail 'owner command and offline schemas differ'
     check_seeder "$NEW" after deployed
 done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
 
-if has_cutover; then
-    step 'Refuse fresh opt-in on a migrated v2.6.3 installation awaiting cutover'
+if [ -f "$OLD/$CUTOVER" ]; then
+    step 'Refuse changing the existing workspace mode'
+    if run_preparation false true; then fail 'preparation changed the existing workspace mode'; fi
+    grep -Fq 'InitializeMultipleWorkspaces cannot change an existing installation' "$LOG" ||
+        { tail -n 20 "$LOG" >&2; fail 'unexpected mode change failure'; }
+    fingerprint deployed | diff -u "$R/after.txt" - || fail 'refused mode change changed application data'
+elif has_cutover; then
+    step "Refuse fresh opt-in on a migrated $FROM installation awaiting cutover"
     if run_preparation false true; then
         fail 'legacy installation accepted a fresh multiple-workspace opt-in'
     fi
@@ -644,9 +714,18 @@ new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
 cp "$R/catalog-before.txt" "$WORK/expected"
 if [ "$old_catalog" != "$new_catalog" ]; then
     case "$old_catalog:$new_catalog" in
+        1788343e2a3663ecffcfdaf277a77c949d53adf4:1f95affc92e8798de60bd5ecf5b7cdffcf8f4523)
+            echo 'permission Tenant assistant.workspace_keys' >>"$WORK/expected"
+            echo 'reviewed: the only new permission since v3.2.0 is a local workspace grant (#927)'
+            ;;
         f465c22603316fd3c8ca72048252f8c5ed17eeed:6723f28040f44341b665733b3612daee8f863872|\
-        f465c22603316fd3c8ca72048252f8c5ed17eeed:1788343e2a3663ecffcfdaf277a77c949d53adf4)
-            if [ "$new_catalog" = 1788343e2a3663ecffcfdaf277a77c949d53adf4 ]; then
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:1788343e2a3663ecffcfdaf277a77c949d53adf4|\
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:1f95affc92e8798de60bd5ecf5b7cdffcf8f4523)
+            if [ "$new_catalog" = 1f95affc92e8798de60bd5ecf5b7cdffcf8f4523 ]; then
+                echo 'permission Tenant assistant.workspace_keys' >>"$WORK/expected"
+                echo 'reviewed: workspace billing requires an owner or explicit local grant, never imported (#927)'
+            fi
+            if [ "$new_catalog" != 6723f28040f44341b665733b3612daee8f863872 ]; then
                 echo 'permission Tenant workspace.members.manage' >>"$WORK/expected"
                 echo 'reviewed: owners gain the local catalog, member delegation is opt-in and never imported (#916)'
             fi
@@ -673,6 +752,12 @@ if has_cutover; then
         "$R/catalog-before.txt" "$R/catalog-after.txt" | LC_ALL=C sort >"$WORK/new-grants"
     awk -F"'" '/c\."ClaimValue" IN \(/,/\);/ { for (i = 2; i <= NF; i += 2) print $i }' \
         "$NEW/$CUTOVER" | LC_ALL=C sort >"$WORK/blocked-grants"
+    # When the baseline already shipped cutover, keep its existing denylist too.
+    if [ -f "$OLD/$CUTOVER" ]; then
+        awk -F"'" '/c\."ClaimValue" IN \(/,/\);/ { for (i = 2; i <= NF; i += 2) print $i }' \
+            "$OLD/$CUTOVER" >>"$WORK/new-grants"
+        LC_ALL=C sort -u -o "$WORK/new-grants" "$WORK/new-grants"
+    fi
     diff -u "$WORK/new-grants" "$WORK/blocked-grants" || fail 'cutover must reject every newly recognized platform grant'
 
     # Offline receipts use a literal action immediately following the two ID columns.

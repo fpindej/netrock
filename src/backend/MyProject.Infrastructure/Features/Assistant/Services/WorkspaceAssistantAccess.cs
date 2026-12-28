@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
@@ -30,6 +31,10 @@ internal sealed class WorkspaceAssistantGrant(
     internal Guid UserId => authority.UserId;
     /// <summary>Current shared connections and switches.</summary>
     internal AssistantSetting Deployment => deployment;
+    /// <summary>The selected provider's credential, independent of the runtime switch and other providers.</summary>
+    internal Guid PlatformKeyRevision(string provider, AssistantDestination destination) =>
+        AssistantSettingsService.PlatformKeyRevision(deployment, options, provider, destination);
+
     /// <summary>Revision invalidating an in-flight reservation.</summary>
     internal Guid PolicyRevision => policy.Revision;
     /// <summary>A workspace owner may lower the operator ceiling but cannot raise it.</summary>
@@ -41,6 +46,8 @@ internal sealed class WorkspaceAssistantGrant(
     /// <summary>Personal billing requires all deployment, workspace and member approvals.</summary>
     internal bool PersonalKeys => policy.PersonalKeysEnabled && options.PersonalKeysOn(deployment.PersonalKeysEnabled)
         && Allows(AppPermissions.Assistant.PersonalKeys);
+    /// <summary>Workspace billing requires a server opt-in and an explicit local grant.</summary>
+    internal bool WorkspaceKeys => options.AllowWorkspaceKeys && Allows(AppPermissions.Assistant.WorkspaceKeys);
     /// <summary>Saving is opt-in and requires both policy and member approval.</summary>
     internal bool History => policy.HistoryEnabled && history.Enabled && Allows(AppPermissions.Assistant.History);
 
@@ -50,6 +57,22 @@ internal sealed class WorkspaceAssistantGrant(
 
     /// <summary>Test an exact local permission.</summary>
     internal bool Allows(string permission) => authority.HasPermission(TenantId, UserId, MembershipId, permission);
+
+    /// <summary>Recheck the payer under the live grant before delivery and history persistence.</summary>
+    internal async Task<bool> FundingIsCurrentAsync(MyProjectDbContext dbContext, string name, string model,
+        AssistantDestination destination, AssistantFunding funding, CancellationToken ct) =>
+        funding.Source switch
+        {
+            AssistantFundingSource.Platform => AllowsShared(destination, model)
+                && (funding.Revision is null || PlatformKeyRevision(name, destination) == funding.Revision),
+            AssistantFundingSource.Workspace => WorkspaceKeys && AllowsShared(destination, model)
+                && await dbContext.Set<AssistantWorkspaceKey>().AnyAsync(k => k.TenantId == TenantId
+                    && k.Provider == name && k.Revision == funding.Revision && k.EncryptedKey != null, ct),
+            AssistantFundingSource.Personal => PersonalKeys
+                && await dbContext.Set<AssistantPersonalKey>().AnyAsync(k => k.UserId == UserId
+                    && k.Provider == name && k.Revision == funding.Revision, ct),
+            _ => false
+        };
 }
 
 /// <summary>

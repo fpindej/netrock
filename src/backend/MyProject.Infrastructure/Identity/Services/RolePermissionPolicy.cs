@@ -45,8 +45,9 @@ internal static class RolePermissionPolicy
         AppPermissions.Assistant.Restricted
     };
 
-    /// <summary>Delegation is opt-in, never imported from a legacy role.</summary>
+    /// <summary>Delegation and workspace billing are opt-in and never imported from legacy roles.</summary>
     internal static readonly FrozenSet<string> WorkspaceGrants = CutoverGrants
+        .Append(AppPermissions.Assistant.WorkspaceKeys)
         .Append(AppPermissions.WorkspaceMembers.Manage).ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Returns only defined, tenant-scoped grants explicitly enabled for workspaces.</summary>

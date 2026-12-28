@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant;
+using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
+using MyProject.WebApi.Authorization;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
@@ -19,7 +22,7 @@ namespace MyProject.WebApi.Features.Assistant;
 [ProducesResponseType(StatusCodes.Status403Forbidden)]
 [ProducesResponseType(StatusCodes.Status404NotFound)]
 public sealed class WorkspaceAssistantKeysController(IAssistantWorkspaceKeyService keys, IWorkspaceAccess access,
-    IUserContext user) : ApiController
+    IUserContext user, IAssistantService assistant) : ApiController
 {
     /// <summary>Lists this workspace's provider connections without secrets.</summary>
     /// <response code="200">Approved providers and saved credentials available for removal.</response>
@@ -65,6 +68,45 @@ public sealed class WorkspaceAssistantKeysController(IAssistantWorkspaceKeyServi
         }
         var result = await keys.ChangeAsync(tenantId, request.ExpectedMembershipId, request.Provider,
             request.ExpectedRevision, request.Revoke ? null : request.ApiKey, cancellationToken);
+        return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
+    }
+
+    /// <summary>Tests a saved workspace key with one billable request.</summary>
+    /// <remarks>Owners only. Sends a fixed question, reserves all four quotas and discards the reply.</remarks>
+    /// <response code="204">The selected connection answered successfully.</response>
+    /// <response code="400">Invalid selection, confirmation or budget (validation_failed, bad_request, assistant_quota_exceeded).</response>
+    /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
+    /// <response code="403">Workspace owner and assistant access required (auth_insufficient_permissions).</response>
+    /// <response code="404">Workspace or selected credential unavailable (not_found, assistant_not_available).</response>
+    /// <response code="409">Reservation conflict (assistant_reservation_conflict).</response>
+    /// <response code="424">Provider failed (assistant_provider_failed, assistant_no_answer).</response>
+    [HttpPost("test")]
+    [RequestScope(RequestScopeKind.Workspace)]
+    [RequireWorkspacePermission(AppPermissions.Assistant.Use)]
+    [EnableRateLimiting(RateLimitPolicies.Assistant)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status424FailedDependency)]
+    public async Task<IActionResult> TestWorkspaceKey(Guid tenantId, [FromBody] TestAssistantWorkspaceKeyRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is not { } account || access.ForMember(tenantId, account) is not { } owner
+            || owner.MembershipId != request.ExpectedMembershipId)
+        {
+            return NotFound();
+        }
+        if (!owner.IsOwner || !request.ConfirmBillable)
+        {
+            return ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+        }
+        var result = await assistant.AskAsync(new AssistantQuestionInput("How do I open Settings?", "en", null)
+        {
+            Provider = request.Provider,
+            Model = request.Model,
+            FundingSource = AssistantFundingSource.Workspace,
+            CredentialRevision = request.ExpectedRevision,
+            IsWorkspaceKeyTest = true
+        }, cancellationToken);
         return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
     }
 }

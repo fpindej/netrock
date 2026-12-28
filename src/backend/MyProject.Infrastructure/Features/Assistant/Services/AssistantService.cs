@@ -62,17 +62,31 @@ internal sealed class AssistantService(
         var prompt = AssistantPromptBuilder.Build(input, workspace: true);
         if (input.ConversationId is Guid id)
         {
-            if (history is null || input.Provider is null || input.Model is null)
+            if (history is null || input.Provider is null || input.Model is null || input.Funding is not { } funding)
             {
                 return NotAvailable();
             }
 
-            var prepared = await history.PrepareAsync(id, input.Provider, input.Model, input.PersonalKeyRevision.HasValue, cancellationToken);
+            var prepared = input.FundingSource is null
+                ? await history.PrepareAsync(id, input.Provider, input.Model, input.PersonalKeyRevision.HasValue, cancellationToken)
+                : await history.PrepareAsync(id, input.Provider, input.Model, funding, input.PreviousCredentialRevision, cancellationToken);
             if (!prepared.IsSuccess || prepared.Value is null)
             {
                 return Result<AssistantAnswerOutput>.Failure(prepared.Error ?? ErrorMessages.Assistant.NotAvailable, prepared.ErrorType ?? ErrorType.NotFound);
             }
             context = prepared.Value;
+            if (input.FundingSource is null && context.Funding is { } pinned)
+            {
+                if (pinned.Source != funding.Source || (funding.Revision.HasValue && funding != pinned))
+                {
+                    return Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.HistoryConflict, ErrorType.Conflict);
+                }
+                input = input with { FundingSource = pinned.Source, CredentialRevision = pinned.Revision, PersonalKeyRevision = null };
+            }
+            else if (input.FundingSource is null)
+            {
+                context = context with { Funding = funding, Legacy = true };
+            }
             prompt = prompt with { History = context.Turns.Select(t => new AssistantTurn(t.Question, t.Answer)).ToArray() };
         }
 

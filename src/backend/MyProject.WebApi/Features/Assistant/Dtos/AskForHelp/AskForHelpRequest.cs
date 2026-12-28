@@ -1,4 +1,5 @@
 using JetBrains.Annotations;
+using MyProject.Application.Features.Assistant.Dtos;
 
 namespace MyProject.WebApi.Features.Assistant.Dtos.AskForHelp;
 
@@ -25,6 +26,12 @@ public class AskForHelpRequest
     public string? Provider { [UsedImplicitly] get; [UsedImplicitly] init; }
     /// <summary>Exact approved model identifier.</summary>
     public string? Model { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Explicit payer. Supply together with CredentialRevision and omit PersonalKeyRevision.</summary>
+    public AssistantFundingSource? FundingSource { get; init; }
+    /// <summary>The selected provider credential's exact revision from the current catalog or personal keys.</summary>
+    public Guid? CredentialRevision { get; init; }
+    /// <summary>Only after confirming a replacement for the same payer and destination in a saved chat.</summary>
+    public Guid? PreviousCredentialRevision { get; init; }
     /// <summary>Use only this revision of the caller’s personal key.</summary>
     public Guid? PersonalKeyRevision { [UsedImplicitly] get; [UsedImplicitly] init; }
     /// <summary>Append to an existing saved chat only when explicitly selected.</summary>

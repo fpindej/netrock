@@ -37,6 +37,7 @@
 		['workspace_role.permissions_changed', m.workspace_audit_workspace_role_permissions_changed],
 		['workspace_role.repositioned', m.workspace_audit_workspace_role_repositioned],
 		['workspace_role.renamed', m.workspace_audit_workspace_role_renamed],
+		['assistant_key.test_reserved', m.workspace_audit_assistant_key_test_reserved],
 		['assistant_key.added', m.workspace_audit_assistant_key_added],
 		['assistant_key.replaced', m.workspace_audit_assistant_key_replaced],
 		['assistant_key.revoked', m.workspace_audit_assistant_key_revoked],

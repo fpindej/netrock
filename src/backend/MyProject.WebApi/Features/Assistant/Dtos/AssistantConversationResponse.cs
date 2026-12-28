@@ -8,7 +8,13 @@ public sealed record AssistantHistoryResponse(
 
 /// <summary>Conversation metadata for the sidebar, without question or answer bodies.</summary>
 public sealed record AssistantConversationSummaryResponse(
-    Guid Id, string Title, DateTime UpdatedAt, int TurnCount, string? Provider, string? Model, bool Personal);
+    Guid Id, string Title, DateTime UpdatedAt, int TurnCount, string? Provider, string? Model, bool Personal)
+{
+    /// <summary>Bound payer, or null until the first turn.</summary>
+    public AssistantFundingSource? FundingSource { get; init; }
+    /// <summary>Credential selected for the saved conversation, absent on older chats.</summary>
+    public Guid? CredentialRevision { get; init; }
+}
 
 /// <summary>Saved plain text and the provider attribution returned with it.</summary>
 public sealed record AssistantTurnResponse(
@@ -17,18 +23,32 @@ public sealed record AssistantTurnResponse(
 /// <summary>A private conversation, including all completed turns in chronological order.</summary>
 public sealed record AssistantConversationResponse(
     Guid Id, string Title, DateTime UpdatedAt, int TurnCount, string? Provider, string? Model, bool Personal,
-    IReadOnlyList<AssistantTurnResponse> Turns);
+    IReadOnlyList<AssistantTurnResponse> Turns)
+{
+    /// <summary>Bound payer, or null until the first turn.</summary>
+    public AssistantFundingSource? FundingSource { get; init; }
+    /// <summary>Credential selected for the saved conversation, absent on older chats.</summary>
+    public Guid? CredentialRevision { get; init; }
+}
 
 internal static class AssistantHistoryMapper
 {
     internal static AssistantHistoryResponse ToResponse(this AssistantHistoryList list) =>
         new(list.RetentionDays, list.Conversations.Select(x =>
-            new AssistantConversationSummaryResponse(x.Id, x.Title, x.UpdatedAt, x.TurnCount, x.Provider, x.Model, x.Personal)).ToList());
+            new AssistantConversationSummaryResponse(x.Id, x.Title, x.UpdatedAt, x.TurnCount, x.Provider, x.Model, x.Personal)
+            {
+                FundingSource = x.FundingSource,
+                CredentialRevision = x.CredentialRevision
+            }).ToList());
 
     internal static AssistantConversationResponse ToResponse(this AssistantConversationOutput item)
     {
         var summary = item.Summary;
         return new(summary.Id, summary.Title, summary.UpdatedAt, summary.TurnCount, summary.Provider, summary.Model, summary.Personal,
-            item.Turns.Select(t => new AssistantTurnResponse(t.Question, t.Answer, t.Model, t.Provider, t.CreatedAt)).ToList());
+            item.Turns.Select(t => new AssistantTurnResponse(t.Question, t.Answer, t.Model, t.Provider, t.CreatedAt)).ToList())
+        {
+            FundingSource = summary.FundingSource,
+            CredentialRevision = summary.CredentialRevision
+        };
     }
 }

@@ -156,6 +156,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
             "PATCH " + prefix + "assistant/history/{expectedMembershipId:guid}/{id:guid}",
             "POST " + prefix + "assistant/help",
             "POST " + prefix + "assistant/history/{expectedMembershipId:guid}",
+            "POST " + prefix + "assistant/workspace-keys/test",
             "POST " + prefix + "invitations",
             "POST " + prefix + "invitations/{invitationId:guid}/revoke",
             "POST " + prefix + "members/{membershipId:guid}/remove",

@@ -61,7 +61,8 @@ public sealed class WorkspaceRolesPostgresTests
         {
             AppPermissions.Assistant.History, AppPermissions.Assistant.PersonalKeys,
             AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted,
-            AppPermissions.Assistant.Use, AppPermissions.Roles.View, AppPermissions.WorkspaceMembers.Manage
+            AppPermissions.Assistant.Use, AppPermissions.Assistant.WorkspaceKeys,
+            AppPermissions.Roles.View, AppPermissions.WorkspaceMembers.Manage
         }, list.GrantablePermissions);
         Assert.Collection(list.Roles,
             held =>

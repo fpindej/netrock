@@ -43,6 +43,8 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly AesGcmEncryptionService _encryption = new(
         MsOptions.Create(new ExternalAuthOptions { EncryptionKey = new string('x', 32) }), "test-assistant"u8);
+    private readonly AssistantWorkspaceKeyCodec _codec = new(new AesGcmEncryptionService(
+        MsOptions.Create(new ExternalAuthOptions { EncryptionKey = new string('y', 32) }), "test-workspace-keys"u8));
 
     private static readonly AssistantQuestionInput Question = new("Help", "en", null) { Provider = "Default", Model = "basic" };
 
@@ -236,6 +238,328 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task WorkspaceFunding_OverlappingWorkspacesOnOneProvider_UseOnlyTheirOwnKey()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        var first = await SealAsync(admin, _a, "Default", "workspace-a");
+        var second = await SealAsync(admin, _b, "Default", "workspace-b");
+        await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a, _b);
+        await using var db = Runtime(database);
+        var (a, paidA) = await AssistantAsync(db, _a, workspaceKeys: true);
+        var (b, paidB) = await AssistantAsync(db, _b, workspaceKeys: true);
+        var status = await a.GetStatusAsync(default);
+        Assert.Equal(first, status.WorkspaceKeyRevisions!["Default"]);
+        Assert.Contains("basic", status.WorkspaceModels!["Default"]);
+        Assert.Equal(second, (await b.GetStatusAsync(default)).WorkspaceKeyRevisions!["Default"]);
+
+        Assert.False((await a.AskAsync(Funded(AssistantFundingSource.Workspace, second), default)).IsSuccess);
+        Assert.False((await b.AskAsync(Funded(AssistantFundingSource.Workspace, first), default)).IsSuccess);
+        Assert.Empty(paidA.Keys);
+        Assert.Empty(paidB.Keys);
+        Assert.Empty(await FundingAsync(admin));
+
+        Assert.True((await a.AskAsync(Funded(AssistantFundingSource.Workspace, first), default)).IsSuccess);
+        Assert.True((await b.AskAsync(Funded(AssistantFundingSource.Workspace, second), default)).IsSuccess);
+        Assert.Equal("workspace-a", Assert.Single(paidA.Keys));
+        Assert.Equal("workspace-b", Assert.Single(paidB.Keys));
+        Assert.Equal(new Dictionary<(Guid, string), int> { [(_a, "Workspace")] = 1, [(_b, "Workspace")] = 1 },
+            await FundingAsync(admin));
+    }
+
+    [PostgresFact]
+    public async Task PlatformKeyChangedOutsideDatabase_RejectsPreviousSelectionBeforeReservation()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var (original, _) = await AssistantAsync(db, _a);
+        var revision = (await original.GetStatusAsync(default)).PlatformKeyRevisions!["Default"];
+        await using var writer = Admin(database);
+        await writer.Set<AssistantSetting>().ExecuteUpdateAsync(s => s.SetProperty(x => x.ConnectionRevision, Guid.NewGuid()));
+        Assert.Equal(revision, (await original.GetStatusAsync(default)).PlatformKeyRevisions!["Default"]);
+        var (rotated, provider) = await AssistantAsync(db, _a, platformKey: "replacement");
+
+        Assert.NotEqual(revision, (await rotated.GetStatusAsync(default)).PlatformKeyRevisions!["Default"]);
+        Assert.False((await rotated.AskAsync(Funded(AssistantFundingSource.Platform, revision), default)).IsSuccess);
+        Assert.Empty(provider.Keys);
+        await using var admin = Admin(database);
+        Assert.Empty(await FundingAsync(admin));
+    }
+
+    [PostgresFact]
+    public async Task EveryPayer_UsesOnlyItsOwnCredential_AndMetersBySource()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await PrepareWorkspaceFundingAsync(admin);
+        var workspaceKey = await SealAsync(admin, _a, "Default", "workspace-a");
+        await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a);
+        await using var db = Runtime(database);
+        var (service, provider) = await AssistantAsync(db, _a, workspaceKeys: true);
+        var platform = (await service.GetStatusAsync(default)).PlatformKeyRevisions!["Default"];
+
+        foreach (var ambiguous in new[]
+                 {
+                     Funded(AssistantFundingSource.Personal, _key) with { PersonalKeyRevision = _key },
+                     Question with { FundingSource = AssistantFundingSource.Workspace },
+                     Question with { CredentialRevision = workspaceKey },
+                     Funded(AssistantFundingSource.Workspace, Guid.Empty),
+                     Funded((AssistantFundingSource)42, workspaceKey),
+                     Funded(AssistantFundingSource.Platform, Guid.NewGuid()),
+                     Funded(AssistantFundingSource.Platform, workspaceKey),
+                     Funded(AssistantFundingSource.Personal, workspaceKey),
+                     Funded(AssistantFundingSource.Workspace, _key)
+                 })
+        {
+            Assert.False((await service.AskAsync(ambiguous, default)).IsSuccess);
+        }
+        Assert.Empty(provider.Keys);
+        Assert.Empty(await FundingAsync(admin));
+
+        foreach (var request in new[]
+                 {
+                     Question,
+                     Funded(AssistantFundingSource.Platform, platform),
+                     Funded(AssistantFundingSource.Workspace, workspaceKey),
+                     Funded(AssistantFundingSource.Personal, _key),
+                     Question with { PersonalKeyRevision = _key }
+                 })
+        {
+            Assert.True((await service.AskAsync(request, default)).IsSuccess);
+        }
+        Assert.Equal(["platform", "platform", "workspace-a", "private", "private"], provider.Keys);
+        Assert.Equal(new Dictionary<(Guid, string), int>
+        {
+            [(_a, "Platform")] = 2,
+            [(_a, "Workspace")] = 1,
+            [(_a, "Personal")] = 2
+        }, await FundingAsync(admin));
+        Assert.All(await admin.Set<AssistantWorkspaceUsage>().Where(x => x.TenantId == _a).ToListAsync(),
+            x => Assert.Equal(5, x.Requests));
+    }
+
+    [PostgresTheory]
+    [InlineData("missing")]
+    [InlineData("rotated")]
+    [InlineData("revoked")]
+    [InlineData("corrupt")]
+    [InlineData("foreign")]
+    [InlineData("personal")]
+    public async Task UnusableCredential_NeverFallsBackToAnotherPayer(string change)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await PrepareWorkspaceFundingAsync(admin);
+        var revision = await SealAsync(admin, _a, "Default", "workspace-a");
+        await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a);
+        var stolen = _codec.Seal(_b, "Default", revision, Settings().Catalog()["Default"], "workspace-b");
+        _ = change switch
+        {
+            "rotated" => await admin.Database.ExecuteSqlAsync(
+                $"""UPDATE auth."AssistantWorkspaceKeys" SET "Revision" = {Guid.NewGuid()} WHERE "TenantId" = {_a}"""),
+            "revoked" => await admin.Database.ExecuteSqlAsync(
+                $"""UPDATE auth."AssistantWorkspaceKeys" SET "EncryptedKey" = NULL WHERE "TenantId" = {_a}"""),
+            "corrupt" => await admin.Database.ExecuteSqlAsync(
+                $"""UPDATE auth."AssistantWorkspaceKeys" SET "EncryptedKey" = {"not-a-credential"} WHERE "TenantId" = {_a}"""),
+            "foreign" => await admin.Database.ExecuteSqlAsync(
+                $"""UPDATE auth."AssistantWorkspaceKeys" SET "EncryptedKey" = {stolen} WHERE "TenantId" = {_a}"""),
+            _ => 0
+        };
+        await using var db = Runtime(database);
+        var (service, provider) = await AssistantAsync(db, _a, workspaceKeys: true);
+        var asked = change switch
+        {
+            "missing" => Funded(AssistantFundingSource.Workspace, Guid.NewGuid()),
+            "personal" => Funded(AssistantFundingSource.Personal, Guid.NewGuid()),
+            _ => Funded(AssistantFundingSource.Workspace, revision)
+        };
+
+        Assert.DoesNotContain(asked.CredentialRevision!.Value, (await service.GetStatusAsync(default)).WorkspaceKeyRevisions!.Values);
+        var result = await service.AskAsync(asked, default);
+        Assert.False(result.IsSuccess);
+        Assert.NotEqual(ErrorMessages.Assistant.QuotaExceeded, result.Error);
+        Assert.Empty(provider.Keys);
+        Assert.Empty(await FundingAsync(admin));
+        Assert.False(await admin.Set<AssistantUsage>().AnyAsync());
+        Assert.False(await admin.Set<AssistantWorkspaceUsage>().AnyAsync());
+
+        // The platform account was usable the whole time, so the refusal above was not a missing fallback.
+        Assert.True((await service.AskAsync(Question, default)).IsSuccess);
+        Assert.Equal("platform", Assert.Single(provider.Keys));
+    }
+
+    [PostgresTheory]
+    [InlineData("option", false)]
+    [InlineData("grant", false)]
+    [InlineData("use", false)]
+    [InlineData("tier", false)]
+    [InlineData("tier-grant", false)]
+    [InlineData("test-member", true)]
+    [InlineData("test-platform", true)]
+    [InlineData("test-personal", true)]
+    public async Task WorkspaceFunding_WithoutEveryApproval_IsRefusedBeforeBilling(string missing, bool listed)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await PrepareWorkspaceFundingAsync(admin, owner: missing is "test-platform" or "test-personal");
+        var basic = await SealAsync(admin, _a, "Default", "workspace-a");
+        var premium = await SealAsync(admin, _a, "Cloud", "workspace-cloud");
+        if (missing != "grant")
+        {
+            await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a);
+        }
+        await using var db = Runtime(database);
+        var (service, provider) = await AssistantAsync(db, _a, allowTiered: missing == "tier-grant",
+            workspaceKeys: missing != "option");
+        var revoked = missing switch
+        {
+            "use" => AppPermissions.Assistant.Use,
+            "tier-grant" => AppPermissions.Assistant.Premium,
+            _ => "none"
+        };
+        await admin.Set<WorkspaceRolePermission>().Where(p => p.TenantId == _a && p.Permission == revoked).ExecuteDeleteAsync();
+        var platform = (await service.GetStatusAsync(default)).PlatformKeyRevisions?.GetValueOrDefault("Default") ?? Guid.NewGuid();
+        var request = missing switch
+        {
+            "tier" or "tier-grant" => Funded(AssistantFundingSource.Workspace, premium, "Cloud", "premium"),
+            "test-platform" => Funded(AssistantFundingSource.Platform, platform) with { IsWorkspaceKeyTest = true },
+            "test-personal" => Funded(AssistantFundingSource.Personal, _key) with { IsWorkspaceKeyTest = true },
+            "test-member" => Funded(AssistantFundingSource.Workspace, basic) with { IsWorkspaceKeyTest = true },
+            _ => Funded(AssistantFundingSource.Workspace, basic)
+        };
+
+        var status = await service.GetStatusAsync(default);
+        Assert.Equal(listed, (status.WorkspaceModels ?? []).ContainsKey(request.Provider!));
+        Assert.False((await service.AskAsync(request, default)).IsSuccess);
+        Assert.Empty(provider.Keys);
+        Assert.Empty(await FundingAsync(admin));
+        Assert.False(await admin.Set<AssistantUsage>().AnyAsync());
+        Assert.False(await admin.Set<WorkspaceAuditEvent>().AnyAsync(e => e.Action == "assistant_key.test_reserved"));
+    }
+
+    [PostgresFact]
+    public async Task WorkspaceFunding_TieredModel_NeedsTheSharedOptInAndTheTierGrant()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await PrepareWorkspaceFundingAsync(admin);
+        var premium = await SealAsync(admin, _a, "Cloud", "workspace-cloud");
+        await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a);
+        await using var db = Runtime(database);
+        var (service, provider) = await AssistantAsync(db, _a, allowTiered: true, workspaceKeys: true);
+        var status = await service.GetStatusAsync(default);
+        Assert.Contains("premium", status.WorkspaceModels!["Cloud"]);
+        Assert.Contains("premium", status.PremiumModels!["Cloud"]);
+        Assert.True((await service.AskAsync(Funded(AssistantFundingSource.Workspace, premium, "Cloud", "premium"), default)).IsSuccess);
+        Assert.Equal("workspace-cloud", Assert.Single(provider.Keys));
+        Assert.Equal(1, (await FundingAsync(admin))[(_a, "Workspace")]);
+    }
+
+    [PostgresFact]
+    public async Task OwnerKeyTest_ChargesTheWorkspaceOnce_AndLeavesAReceipt()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await PrepareWorkspaceFundingAsync(admin, owner: true);
+        var revision = await SealAsync(admin, _a, "Default", "workspace-a");
+        await using var db = Runtime(database);
+        var (service, provider) = await AssistantAsync(db, _a, workspaceKeys: true);
+        var test = Funded(AssistantFundingSource.Workspace, revision) with { IsWorkspaceKeyTest = true };
+        Assert.True((await service.AskAsync(test, default)).IsSuccess);
+        Assert.Equal("workspace-a", Assert.Single(provider.Keys));
+        Assert.Equal(new Dictionary<(Guid, string), int> { [(_a, "Workspace")] = 1 }, await FundingAsync(admin));
+        Assert.Single(await admin.Set<WorkspaceAuditEvent>()
+            .Where(e => e.TenantId == _a && e.Action == "assistant_key.test_reserved").ToListAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData("rotated")]
+    [InlineData("revoked")]
+    [InlineData("grant")]
+    [InlineData("demoted")]
+    [InlineData("tier")]
+    public async Task WorkspaceFundedStream_StopsAfterCredentialOrGrantChange_AndDoesNotChargeAgain(string change)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await PrepareWorkspaceFundingAsync(admin, owner: change == "demoted");
+        var revision = await SealAsync(admin, _a, change == "tier" ? "Cloud" : "Default", "workspace-a");
+        await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a);
+        await using var db = Runtime(database);
+        var (service, provider) = await AssistantAsync(db, _a, allowTiered: change == "tier", workspaceKeys: true);
+        provider.BeforeLastChunk = async () =>
+        {
+            _ = change switch
+            {
+                "rotated" => await admin.Database.ExecuteSqlAsync(
+                    $"""UPDATE auth."AssistantWorkspaceKeys" SET "Revision" = {Guid.NewGuid()} WHERE "TenantId" = {_a}"""),
+                "revoked" => await admin.Database.ExecuteSqlAsync(
+                    $"""UPDATE auth."AssistantWorkspaceKeys" SET "EncryptedKey" = NULL WHERE "TenantId" = {_a}"""),
+                "grant" => await admin.Set<WorkspaceRolePermission>().Where(p => p.TenantId == _a
+                    && p.Permission == AppPermissions.Assistant.WorkspaceKeys).ExecuteDeleteAsync(),
+                "tier" => await admin.Set<WorkspaceRolePermission>().Where(p => p.TenantId == _a
+                    && p.Permission == AppPermissions.Assistant.Premium).ExecuteDeleteAsync(),
+                _ => await admin.Set<WorkspaceMembership>().Where(m => m.Id == _member && m.TenantId == _a)
+                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsOwner, false))
+            };
+            _clock.Advance(AssistantService.SwitchRecheckInterval);
+        };
+        var request = change switch
+        {
+            "tier" => Funded(AssistantFundingSource.Workspace, revision, "Cloud", "premium"),
+            "demoted" => Funded(AssistantFundingSource.Workspace, revision) with { IsWorkspaceKeyTest = true },
+            _ => Funded(AssistantFundingSource.Workspace, revision)
+        };
+        var frames = new List<string>();
+        var result = await service.AskAsync(request, default, (text, _) => { frames.Add(text); return Task.CompletedTask; });
+        Assert.False(result.IsSuccess);
+        Assert.Equal("first", Assert.Single(frames));
+        Assert.Equal("workspace-a", Assert.Single(provider.Keys));
+        Assert.Equal(new Dictionary<(Guid, string), int> { [(_a, "Workspace")] = 1 }, await FundingAsync(admin));
+    }
+
+    [PostgresFact]
+    public async Task LastMemberSlot_RacedByEveryPayer_AdmitsExactlyOne()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        var revision = await SealAsync(admin, _a, "Default", "workspace-a");
+        await GrantAsync(admin, AppPermissions.Assistant.WorkspaceKeys, _a);
+        var contexts = Enumerable.Range(0, 3).Select(_ => Runtime(database)).ToList();
+        try
+        {
+            var services = new List<(AssistantService Service, Provider Provider)>();
+            foreach (var context in contexts)
+            {
+                services.Add(await AssistantAsync(context, _a, workspaceKeys: true));
+            }
+            var platform = (await services[0].Service.GetStatusAsync(default)).PlatformKeyRevisions!["Default"];
+            var requests = new[]
+            {
+                Funded(AssistantFundingSource.Platform, platform),
+                Funded(AssistantFundingSource.Workspace, revision),
+                Funded(AssistantFundingSource.Personal, _key)
+            };
+            var results = await Task.WhenAll(services.Select((x, i) => x.Service.AskAsync(requests[i], default)));
+
+            Assert.Single(results, r => r.IsSuccess);
+            Assert.All(results.Where(r => !r.IsSuccess), r => Assert.Contains(r.Error,
+                new[] { ErrorMessages.Assistant.QuotaExceeded, ErrorMessages.Assistant.ReservationConflict }));
+            Assert.Single(services.SelectMany(x => x.Provider.Keys));
+            Assert.Equal(1, (await FundingAsync(admin)).Values.Sum());
+            Assert.All(await admin.Set<AssistantWorkspaceUsage>().Where(x => x.TenantId == _a).ToListAsync(),
+                x => Assert.Equal(1, x.Requests));
+        }
+        finally
+        {
+            foreach (var context in contexts)
+            {
+                await context.DisposeAsync();
+            }
+        }
+    }
+
+    [PostgresFact]
     public async Task RevokedAfterAdmission_DeniesStatusAndSendBeforeBilling()
     {
         await using var database = await SeedAsync();
@@ -251,7 +575,7 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
     }
 
     private async Task<(AssistantService Service, Provider Provider)> AssistantAsync(
-        MyProjectDbContext db, Guid id, int? ceiling = null, bool allowTiered = false)
+        MyProjectDbContext db, Guid id, int? ceiling = null, bool allowTiered = false, bool workspaceKeys = false, string platformKey = "platform")
     {
         var tenant = Substitute.For<ITenantContext>();
         tenant.Current.Returns(TenantScope.ForTenant(id));
@@ -264,31 +588,73 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         context.Features.Set(new ValidatedSession(_user, _session, HashHelper.Sha256("stamp")));
         var http = Substitute.For<IHttpContextAccessor>();
         http.HttpContext.Returns(context);
-        var options = MsOptions.Create(new AssistantOptions
-        {
-            Enabled = true,
-            WorkspaceDailyLimit = ceiling,
-            AllowSharedTieredModels = allowTiered,
-            AllowPersonalKeys = true,
-            ApiKey = "platform",
-            Model = "basic",
-            Providers = new()
-            {
-                ["Cloud"] = new AssistantDestination
-                { BaseUrl = "https://example.invalid", Models = ["premium"], PremiumModels = ["premium"] }
-            }
-        });
+        var options = MsOptions.Create(Settings(ceiling, allowTiered, workspaceKeys, platformKey));
         var history = MsOptions.Create(new AssistantHistoryOptions { Enabled = true });
         var access = new WorkspaceAssistantAccess(db, tenant, admission, http, caller, _clock, options, history);
         var connection = new AssistantConnection();
         var audit = Substitute.For<IAuditService>();
         var keys = new AssistantPersonalKeyService(db, caller, tenant, http, options, _encryption, audit);
         var settings = new AssistantSettingsService(db, options, audit, _clock, connection, _encryption, _cache,
-            tenant, NullLogger<AssistantSettingsService>.Instance, keys, workspace: access);
+            tenant, NullLogger<AssistantSettingsService>.Instance, keys, workspace: access, workspaceKeys: _codec);
         var provider = new Provider(db, connection);
         return (new AssistantService(settings, provider, tenant, _clock, NullLogger<AssistantService>.Instance,
             workspace: access), provider);
     }
+
+    private static AssistantOptions Settings(int? ceiling = null, bool allowTiered = false, bool workspaceKeys = false, string platformKey = "platform") => new()
+    {
+        Enabled = true,
+        WorkspaceDailyLimit = ceiling,
+        AllowSharedTieredModels = allowTiered,
+        AllowPersonalKeys = true,
+        AllowWorkspaceKeys = workspaceKeys,
+        EncryptionKey = new string('k', 32),
+        ApiKey = platformKey,
+        Model = "basic",
+        Providers = new()
+        {
+            ["Cloud"] = new AssistantDestination
+            { BaseUrl = "https://example.invalid", Models = ["premium"], PremiumModels = ["premium"] }
+        }
+    };
+
+    private static AssistantQuestionInput Funded(AssistantFundingSource source, Guid revision, string provider = "Default",
+        string model = "basic") =>
+        Question with { Provider = provider, Model = model, FundingSource = source, CredentialRevision = revision };
+
+    private async Task<Guid> SealAsync(MyProjectDbContext admin, Guid tenant, string provider, string secret)
+    {
+        var revision = Guid.NewGuid();
+        admin.Add(new AssistantWorkspaceKey
+        {
+            TenantId = tenant,
+            Provider = provider,
+            Revision = revision,
+            EncryptedKey = _codec.Seal(tenant, provider, revision, Settings().Catalog()[provider], secret)
+        });
+        await admin.SaveChangesAsync();
+        return revision;
+    }
+
+    private async Task GrantAsync(MyProjectDbContext admin, string permission, params Guid[] tenants)
+    {
+        foreach (var tenant in tenants)
+        {
+            admin.Add(new WorkspaceRolePermission { TenantId = tenant, RoleId = _role, Permission = permission });
+        }
+        await admin.SaveChangesAsync();
+    }
+
+    private async Task PrepareWorkspaceFundingAsync(MyProjectDbContext admin, bool owner = false)
+    {
+        await admin.Set<AssistantWorkspacePolicy>().ExecuteUpdateAsync(s => s.SetProperty(x => x.MemberLimit, 20));
+        await admin.Set<WorkspaceMembership>().Where(m => m.Id == _member && m.TenantId == _a)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsOwner, owner));
+    }
+
+    private static async Task<Dictionary<(Guid, string), int>> FundingAsync(MyProjectDbContext admin) =>
+        await admin.Set<AssistantFundingUsage>().AsNoTracking()
+            .ToDictionaryAsync(x => (x.TenantId, x.Source), x => x.Requests);
 
     private sealed class Provider(MyProjectDbContext db, AssistantConnection connection) : IAssistantProvider
     {
