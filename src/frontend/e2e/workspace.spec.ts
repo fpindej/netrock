@@ -81,6 +81,16 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await expect(recipient).toHaveURL(/\/t\/[\da-f-]{36}$/);
 			await checkAccessibility(recipient, 'owner overview');
 			const membershipId = await readMembershipId(recipient);
+			await recipient.setViewportSize({ width: 375, height: 812 });
+			for (let visit = 0; visit < 2; visit++) {
+				await recipient.getByRole('button', { name: 'Toggle sidebar' }).click();
+				const drawer = recipient.getByRole('dialog');
+				await drawer.getByRole('link', { name: 'Roles', exact: true }).click();
+				await expect(drawer).toBeHidden();
+				await expect(recipient).toHaveURL(/#workspace-roles$/);
+				await expect(recipient.locator('#workspace-roles')).toBeFocused();
+			}
+			await recipient.setViewportSize({ width: 1280, height: 720 });
 			await recipient.getByRole('link', { name: 'Members', exact: true }).click();
 			const roster = recipient.getByRole('main');
 			const reference = roster.getByText(membershipId, { exact: true });

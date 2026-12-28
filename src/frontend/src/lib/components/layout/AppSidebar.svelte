@@ -67,8 +67,30 @@
 		return isNavPathActive(page.url.pathname, item.path, item.exact);
 	}
 
-	// The one place the mobile drawer closes for navigation, whatever started it (a link, the
-	// account menu, a shortcut). Focus then moves to the new page instead of the drawer trigger.
+	// Hash-only links use native scrolling and skip Kit's navigation hooks.
+	function closeForAnchor(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+		if (
+			!sidebar.openMobile ||
+			event.defaultPrevented ||
+			event.button !== 0 ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.altKey
+		)
+			return;
+		const { hash, pathname, search } = event.currentTarget;
+		if (!hash || pathname !== page.url.pathname || search !== page.url.search) return;
+		sidebar.closeMobileThen(() => {
+			const target = document.getElementById(hash.slice(1));
+			if (!target) return;
+			target.tabIndex = -1;
+			target.focus();
+			target.scrollIntoView();
+		});
+	}
+
+	// Focus moves to the new page after the drawer restores focus to its trigger.
 	beforeNavigate(({ willUnload }) => {
 		if (!willUnload && sidebar.openMobile) sidebar.closeMobileThen(focusPage);
 	});
@@ -169,6 +191,7 @@
 											<a
 												{...props}
 												href={resolve(item.path)}
+												onclick={closeForAnchor}
 												data-sveltekit-preload-data="false"
 												aria-current={item.active ? 'page' : undefined}
 											>
