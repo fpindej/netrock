@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { WorkspaceOffer } from '#lib/components/workspaces';
+	import { destinationLabels, WorkspaceOffer } from '#lib/components/workspaces';
 	import { Button } from '#lib/components/ui/button';
 	import { refreshAll } from '$app/navigation';
 	import { CreateUserDialog } from '#lib/components/admin';
@@ -34,6 +34,15 @@
 	import type { WidgetResource } from '#lib/state';
 
 	let { data }: { data: PageData } = $props();
+	const offerReferences = $derived(
+		destinationLabels([
+			...(data.invitations ?? []).map(({ tenantId, workspaceName }) => ({
+				tenantId,
+				name: workspaceName
+			})),
+			...(data.ownerOffers ?? []).map(({ tenantId, name }) => ({ tenantId, name }))
+		])
+	);
 	let user = $derived(data.user);
 	let key = $derived(getDashboardResourceKey(user));
 	let resources = $derived.by(() => {
@@ -235,10 +244,10 @@
 				<Card.Content>
 					<ul class="divide-y">
 						{#each data.invitations ?? [] as invitation (invitation.id)}
-							<WorkspaceOffer {invitation} />
+							<WorkspaceOffer {invitation} reference={offerReferences.get(invitation.tenantId)} />
 						{/each}
 						{#each data.ownerOffers ?? [] as offer (offer.id)}
-							<WorkspaceOffer {offer} />
+							<WorkspaceOffer {offer} reference={offerReferences.get(offer.tenantId)} />
 						{/each}
 					</ul>
 				</Card.Content>

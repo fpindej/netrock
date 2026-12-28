@@ -109,7 +109,7 @@ Use the same centered 100rem workspace for these routes and Home. Choose columns
 
 Lead with the name or address the viewer may see. For an unavailable address, show a generic member label and the local membership reference. Never resolve a masked address through the platform directory. The account ID identifies the person across the platform. A membership ID identifies one enrollment in one workspace.
 
-Use `EntityId` for technical references. In lists, the disclosure shows the type and final eight characters. Opening it reveals the full, selectable value and a copy button. On the workspace overview, keep both IDs visible so a member can compare their membership with the owner. The picker adds suffixes only for equivalent names and uses complete IDs if those suffixes collide. Never use a suffix, role label or name as a request target.
+Use `EntityId` for technical references. Routine rows lead with the name, status and role. A disclosure reveals the selectable ID and its copy action. The overview keeps both identifiers in Technical details. Add short references only where names or masked addresses are ambiguous. Replace the short reference with the full value on expansion and use the exact value if suffixes collide. Keep full IDs in support and sensitive confirmations. Never use a suffix, role label or name as a request target.
 
 Keep exact references visible in ownership and removal confirmations. Preserve immutable audit references even after a rename or removal. Show related account links only with permission to view accounts. Job names may fall back to their stable keys. Assistant settings use provider and model names directly. Never add a copy control for saved credentials.
 

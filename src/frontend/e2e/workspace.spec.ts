@@ -36,12 +36,15 @@ async function checkIntent(page: Page, link: Locator) {
 }
 
 async function readMembershipId(page: Page) {
+	const details = page.getByText('Technical details', { exact: true });
+	await details.click();
 	const id = await page
 		.getByText('Your membership ID', { exact: true })
 		.locator('..')
 		.getByRole('definition')
 		.innerText();
 	expect(id).toMatch(/^[a-f0-9-]{36}$/);
+	await details.click();
 	return id;
 }
 
@@ -98,10 +101,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			const roster = recipient.getByRole('main');
 			const reference = roster.getByText(membershipId, { exact: true });
 			await expect(reference).toBeHidden();
-			await roster
-				.locator('summary')
-				.filter({ hasText: membershipId.slice(-8) })
-				.click();
+			await roster.locator('summary').filter({ hasText: 'Membership ID' }).first().click();
 			await expect(reference).toBeVisible();
 			await expect(
 				roster.getByRole('button', { name: 'Copy full ID · Membership ID' })
@@ -151,7 +151,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 
 			// Suspend just the second workspace while its rename form is still open.
 			await openPage(operator, '/admin/workspaces');
-			const actions = operator.getByRole('group', { name: /^Orchard ·/ });
+			const actions = operator.getByRole('group', { name: 'Orchard', exact: true });
 			await actions.getByRole('button', { name: 'Suspend' }).click();
 			const confirmation = operator.getByRole('alertdialog');
 			await confirmation.getByRole('button', { name: 'Suspend' }).click();
@@ -203,7 +203,11 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 
 				await openPage(second, second.url());
 				await expect(second.getByText(invitee.email, { exact: true })).toHaveCount(0);
-				await second.getByRole('button', { name: new RegExp('Actions for .*' + localId) }).click();
+				await second
+					.getByRole('listitem')
+					.filter({ has: second.getByText(localId, { exact: true }) })
+					.getByRole('button', { name: /^Actions for / })
+					.click();
 				await second.getByRole('menuitem', { name: 'Remove', exact: true }).click();
 				const removal = second.getByRole('dialog');
 				await expect(removal).toContainText(localId);
@@ -241,7 +245,11 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			const members = operator.getByRole('link', { name: 'Members', exact: true });
 			await expect(members).toHaveCount(0);
 			await openPage(second, second.url());
-			await second.getByRole('button', { name: new RegExp('Actions for .*' + operatorId) }).click();
+			await second
+				.getByRole('listitem')
+				.filter({ has: second.getByText(operatorId, { exact: true }) })
+				.getByRole('button', { name: /^Actions for / })
+				.click();
 			await second.getByRole('menuitem', { name: 'Offer ownership' }).click();
 			await second.getByRole('dialog').getByRole('button', { name: 'Offer ownership' }).click();
 			await expect(second.getByRole('button', { name: 'Withdraw offer' })).toBeVisible();

@@ -7,11 +7,14 @@
 	interface Props {
 		label: string;
 		value: string;
-		/** Lists use a short reference. Details and confirmations show the exact value. */
+		/** Keep technical references out of routine rows until requested. */
 		compact?: boolean;
+		/** Only needed for otherwise indistinguishable rows. */
+		reference?: string;
+		context?: string;
 	}
 
-	let { label, value, compact = false }: Props = $props();
+	let { label, value, compact = false, reference, context }: Props = $props();
 
 	async function copy() {
 		try {
@@ -43,12 +46,15 @@
 
 {#if compact}
 	{#key value}
-		<details class="min-w-0 text-xs text-muted-foreground">
+		<details class="group/id min-w-0 text-xs text-muted-foreground">
 			<summary
-				class="w-fit cursor-pointer rounded-sm py-1.5 hover:text-foreground pointer-coarse:py-3.5"
+				class="w-fit cursor-pointer rounded-sm py-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-3.5"
 			>
 				{label}
-				<bdi dir="ltr" class="font-mono">{value.length > 8 ? '…' : ''}{value.slice(-8)}</bdi>
+				{#if context}<span class="sr-only"> · {context}</span>{/if}
+				{#if reference}
+					<bdi dir="ltr" class="font-mono wrap-anywhere group-open/id:hidden">{reference}</bdi>
+				{/if}
 			</summary>
 			{@render exact()}
 		</details>

@@ -97,20 +97,33 @@
 							</dd>
 						</div>
 						<div>
-							<dt class="text-muted-foreground">{m.workspace_id()}</dt>
-							<dd class="mt-1"><EntityId label={m.workspace_id()} value={workspace.tenantId} /></dd>
-						</div>
-						<div>
-							<dt class="text-muted-foreground">{m.workspace_membership_id()}</dt>
-							<dd class="mt-1">
-								<EntityId label={m.workspace_membership_id()} value={workspace.membershipId} />
-							</dd>
-						</div>
-						<div>
 							<dt class="text-muted-foreground">{m.profile_personalInfo_email()}</dt>
 							<dd class="mt-1 wrap-anywhere">{data.user.email}</dd>
 						</div>
 					</dl>
+					{#key workspace.membershipId}
+						<details class="mt-4 border-t pt-2 text-sm">
+							<summary
+								class="w-fit cursor-pointer rounded-sm py-3 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								{m.workspace_technical_details()}
+							</summary>
+							<dl class="space-y-3">
+								<div>
+									<dt class="text-muted-foreground">{m.workspace_id()}</dt>
+									<dd class="mt-1">
+										<EntityId label={m.workspace_id()} value={workspace.tenantId} />
+									</dd>
+								</div>
+								<div>
+									<dt class="text-muted-foreground">{m.workspace_membership_id()}</dt>
+									<dd class="mt-1">
+										<EntityId label={m.workspace_membership_id()} value={workspace.membershipId} />
+									</dd>
+								</div>
+							</dl>
+						</details>
+					{/key}
 				</Card.Content>
 			</Card.Root>
 			{#if workspace.isOwner}

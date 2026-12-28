@@ -23,6 +23,7 @@
 		WorkspaceMembers
 	} from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
+	import { memberNames } from './member-names';
 
 	interface Props {
 		workspace: WorkspaceAccess;
@@ -36,13 +37,9 @@
 		| { kind: 'roles' | 'suspension' | 'remove'; member: WorkspaceMember }
 		| { kind: 'transfer'; member: WorkspaceMember; previous: WorkspaceTransferReview['transfer'] };
 	const offer = $derived(review?.transfer);
-	function memberLabel({ email, membershipId }: WorkspaceMember) {
-		return email ? email + ' · ' + membershipId : membershipId;
-	}
-	function recipient(id: string) {
-		const member = members?.items.find((m) => m.membershipId === id);
-		return member ? memberLabel(member) : id;
-	}
+	const { nameOf, references } = $derived(
+		memberNames(members?.items ?? [], m.workspace_member_unavailable())
+	);
 	let change = $state<Change | null>(null);
 	let selected = $state<string[]>([]);
 	let pending = $state(false);
@@ -182,7 +179,7 @@
 				>
 					<div class="min-w-0 space-y-1 wrap-anywhere">
 						<p class="font-medium">
-							{m.workspace_transfer_pending({ member: recipient(current.recipientMembershipId) })}
+							{m.workspace_transfer_pending({ member: nameOf(current.recipientMembershipId) })}
 						</p>
 						<p class="text-muted-foreground">
 							{m.workspace_offer_expires({ date: formatAuditDateFull(current.expiresAt, 'UTC') })}
@@ -204,15 +201,11 @@
 			{/if}
 			<ul class="divide-y">
 				{#each members.items as member (member.membershipId)}
-					{@const name = memberLabel(member)}
+					{@const name = nameOf(member.membershipId)}
+					{@const address = member.email || m.workspace_member_unavailable()}
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1 text-sm">
-							<div class="flex flex-wrap items-center gap-x-3">
-								<h3 class="font-semibold wrap-anywhere">
-									<bdi>{member.email || m.workspace_member_unavailable()}</bdi>
-								</h3>
-								<EntityId compact label={m.entity_id_membership()} value={member.membershipId} />
-							</div>
+							<h3 class="font-semibold wrap-anywhere"><bdi>{address}</bdi></h3>
 							<p class="wrap-anywhere text-muted-foreground">
 								{#if member.isSuspended}<span class="font-semibold text-foreground">
 										{m.workspace_members_suspended()}
@@ -223,6 +216,13 @@
 									: member.roleIds.map((id) => roles.get(id)).join(', ') ||
 										m.workspace_members_no_roles()}
 							</p>
+							<EntityId
+								compact
+								label={m.entity_id_membership()}
+								value={member.membershipId}
+								context={address}
+								reference={references.get(member.membershipId)}
+							/>
 							{#if workspace.isOwner}
 								<a
 									class="inline-flex min-h-8 items-center text-primary underline-offset-4 hover:underline"
@@ -313,13 +313,16 @@
 		}}
 	>
 		{#if change && inventory}
-			{@const target = {
-				workspace: workspace.name,
-				member: memberLabel(change.member)
-			}}
 			{@const restoring = change.member.isSuspended}
 			{@const editing = change.kind === 'roles'}
 			{@const removing = change.kind === 'remove'}
+			{@const exact = !editing}
+			{@const target = {
+				workspace: workspace.name,
+				member: exact
+					? change.member.email || m.workspace_member_unavailable()
+					: nameOf(change.member.membershipId)
+			}}
 			{@const action =
 				change.kind === 'transfer'
 					? change.previous
@@ -348,12 +351,18 @@
 					</span>
 					{#if change.kind === 'transfer' && change.previous}
 						{m.workspace_transfer_replaces({
-							member: recipient(change.previous.recipientMembershipId)
+							member: change.previous.recipientMembershipId
 						})}
 					{/if}
 
-					{#if change.kind === 'transfer' || removing}
+					{#if exact}
 						<span class="mt-2 block text-xs">
+							{m.entity_id_membership()}
+							<bdi dir="ltr" class="font-mono wrap-anywhere select-all">
+								{change.member.membershipId}
+							</bdi>
+						</span>
+						<span class="block text-xs">
 							{m.workspace_id()}
 							<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{workspace.tenantId}</bdi>
 						</span>

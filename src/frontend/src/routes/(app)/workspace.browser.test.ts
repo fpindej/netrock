@@ -921,6 +921,13 @@ it('workspace access permits a local role reader to see grants without owner con
 		)
 	);
 	await checkAccessibility();
+	expect(content().innerText).not.toContain(workspace.membershipId);
+	expect(content().innerText).not.toContain(roleId.slice(-8));
+	const details = screen.getByText(m.workspace_technical_details());
+	(details.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByText(workspace.membershipId, { exact: true })).toBeVisible();
+	await userEvent.keyboard('{Enter}');
 	await capture('workspace-role-reader');
 });
 
@@ -1010,10 +1017,14 @@ it.each([
 		members,
 		destinations: sameName
 	});
-	const group = screen.getByRole('group', { name: target.email + ' · ' + target.membershipId });
+	const group = screen.getByRole('group', {
+		name: target.email + ' · ' + target.membershipId.slice(-8)
+	});
 	const dialog = page.getByRole('dialog');
 	const actions = group.getByRole('button', {
-		name: m.workspace_members_actions({ member: target.email + ' · ' + target.membershipId })
+		name: m.workspace_members_actions({
+			member: target.email + ' · ' + target.membershipId.slice(-8)
+		})
 	});
 	const remove = page.getByRole('menuitem', { name: m.workspace_members_remove() });
 	await settle();
@@ -1023,7 +1034,7 @@ it.each([
 	await checkAccessibility();
 	await capture('workspace-members-' + width);
 	const disclosure = group.element().closest('li')!.querySelector('summary')!;
-	expect(disclosure.textContent).toContain(target.membershipId.slice(-8));
+	expect(disclosure.textContent).not.toContain(target.membershipId);
 	disclosure.click();
 	const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 	try {
@@ -1035,7 +1046,10 @@ it.each([
 		write.mockRestore();
 	}
 	disclosure.click();
-	const unverified = screen.getByRole('group', { name: second, exact: true });
+	const unverified = screen.getByRole('group', {
+		name: m.workspace_member_unavailable() + ' · ' + second.slice(-8),
+		exact: true
+	});
 	await unverified.getByRole('button', { name: m.workspace_members_roles() }).click();
 	await expect.element(dialog.getByText(m.workspace_members_unverified())).toBeVisible();
 	await expect.element(dialog.getByRole('checkbox', { name: 'Design' })).toBeDisabled();
@@ -1050,12 +1064,13 @@ it.each([
 		.element(
 			dialog.getByText(
 				m.workspace_members_remove_hint({
-					member: target.email + ' · ' + target.membershipId,
+					member: target.email,
 					workspace: workspace.name
 				})
 			)
 		)
 		.toBeVisible();
+	await expect.element(dialog.getByText(target.membershipId, { exact: true })).toBeVisible();
 	await capture('workspace-remove-' + width);
 	await userEvent.keyboard('{Escape}');
 	await expect.element(actions).toHaveFocus();
@@ -1088,7 +1103,9 @@ it.each([
 	await expect.element(dialog).not.toBeInTheDocument();
 	await screen
 		.getByRole('button', {
-			name: m.workspace_members_actions({ member: paused.email + ' · ' + paused.membershipId })
+			name: m.workspace_members_actions({
+				member: paused.email + ' · ' + paused.membershipId.slice(-8)
+			})
 		})
 		.click();
 	await page.getByRole('menuitem', { name: m.workspace_members_resume() }).click();
@@ -1488,7 +1505,7 @@ it.each([
 		);
 		await expect.element(confirm).not.toBeInTheDocument();
 		const trigger = screen.getByRole('button', {
-			name: m.workspace_members_actions({ member: target.email + ' · ' + target.membershipId })
+			name: m.workspace_members_actions({ member: target.email })
 		});
 		(trigger.element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
@@ -1501,13 +1518,14 @@ it.each([
 			.element(
 				dialog.getByText(
 					m.workspace_transfer_warning({
-						member: target.email + ' · ' + target.membershipId,
+						member: target.email,
 						workspace: workspace.name
 					})
 				)
 			)
 			.toBeVisible();
 		await checkAccessibility();
+		await expect.element(dialog.getByText(target.membershipId, { exact: true })).toBeVisible();
 		await capture('workspace-transfer-' + width);
 		await userEvent.keyboard('{Escape}');
 		await expect.element(trigger).toHaveFocus();
@@ -2182,4 +2200,47 @@ it('keeps a confirmed empty directory distinct from a failed lookup on a missing
 	await screen.rerender({ destinations: sameName.slice(0, 1) });
 	await expect.element(retry).toBeVisible();
 	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+});
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('keeps workspace references secondary at %i in %s', async (width, locale) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = 'pine';
+	root.classList.toggle('dark', width === 320);
+	route.url = new URL('http://localhost/admin/workspaces');
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	const item = {
+		id: first,
+		name: 'North Studio',
+		status: 'Active' as const,
+		offerId: null,
+		offerExpiresAt: null
+	};
+	const catalog = { multiple: true, totalCount: 1, items: [item] };
+	const screen = await render(Workspace, { user, catalog, destinations: [] });
+	await settle();
+	expect(content().innerText).not.toContain(first.slice(-8));
+	await capture('workspace-identifiers-' + width);
+	await screen.rerender({
+		catalog: { ...catalog, totalCount: 2, items: [item, { ...item, id: second }] }
+	});
+	const row = screen
+		.getByRole('group', { name: item.name + ' · ' + first.slice(-8) })
+		.element()
+		.closest('li')!;
+	expect(row.innerText).toContain(first.slice(-8));
+	const summary = row.querySelector('summary')!;
+	summary.focus();
+	await userEvent.keyboard('{Enter}');
+	expect(row.innerText).toContain(first);
+	expect(row.innerText.split(first.slice(-8))).toHaveLength(2);
+	await expect
+		.element(screen.getByRole('button', { name: m.entity_id_copy({ label: m.workspace_id() }) }))
+		.toBeVisible();
+	expect(root.scrollWidth).toBe(width);
+	await checkAccessibility();
 });

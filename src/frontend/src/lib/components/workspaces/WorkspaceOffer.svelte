@@ -12,7 +12,7 @@
 	import * as m from '#lib/paraglide/messages';
 
 	type Props = { offer: OwnerOffer } | { invitation: WorkspaceInvitation };
-	let props: Props = $props();
+	let props: Props & { reference?: string } = $props();
 	const item = $derived('offer' in props ? props.offer : props.invitation);
 	const offer = $derived('offer' in props ? props.offer : null);
 	const name = $derived('offer' in props ? props.offer.name : props.invitation.workspaceName);
@@ -87,7 +87,13 @@
 				date: formatAuditDateFull(item.expiresAt, 'UTC')
 			})}
 		</p>
-		<EntityId compact label={m.workspace_id()} value={item.tenantId} />
+		<EntityId
+			compact
+			label={m.workspace_id()}
+			value={item.tenantId}
+			context={name}
+			reference={props.reference}
+		/>
 	</div>
 	<AlertDialog.Root bind:open>
 		<AlertDialog.Trigger>

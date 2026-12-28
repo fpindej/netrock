@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { ChevronDown, Plus } from '@lucide/svelte';
 	import { adminRoutes } from '#lib/config';
+	import { destinationLabels } from '#lib/components/workspaces';
 	import { EntityId, PageHeader } from '#lib/components/common';
 	import { Pagination } from '#lib/components/admin';
 	import { Button, buttonVariants } from '#lib/components/ui/button';
@@ -17,6 +18,9 @@
 	import type { WorkspaceEntry } from '#lib/types';
 
 	let { data }: { data: PageData } = $props();
+	const references = $derived(
+		destinationLabels(data.catalog.items.map(({ id, name }) => ({ tenantId: id, name })))
+	);
 	const destinations = $derived(new Set(data.destinations?.map((item) => item.tenantId)));
 	let canChoose = $derived(
 		hasPermission(data.user, Permissions.Users.View) &&
@@ -114,6 +118,7 @@
 		<Card.Content class="space-y-5">
 			<ul class="divide-y">
 				{#each data.catalog.items as entry (entry.id)}
+					{@const reference = references.get(entry.id)}
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1.5 text-sm">
 							<div class="flex flex-wrap items-center gap-2">
@@ -126,7 +131,6 @@
 											: m.workspace_catalog_suspended()}
 								</Badge>
 							</div>
-							<EntityId compact label={m.workspace_id()} value={entry.id} />
 							{#if entry.offerExpiresAt}
 								<p class="text-muted-foreground">
 									{m.workspace_catalog_deadline({
@@ -134,11 +138,18 @@
 									})}
 								</p>
 							{/if}
+							<EntityId
+								compact
+								label={m.workspace_id()}
+								value={entry.id}
+								context={entry.name}
+								{reference}
+							/>
 						</div>
 						<div
 							class="flex flex-wrap items-center gap-2"
 							role="group"
-							aria-label={entry.name + ' · ' + entry.id}
+							aria-label={reference ? entry.name + ' · ' + reference : entry.name}
 						>
 							{#if entry.status === 'Active' && destinations.has(entry.id)}
 								<a

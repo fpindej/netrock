@@ -135,7 +135,6 @@
 						<div class="min-w-0 space-y-1 text-sm">
 							<div class="flex flex-wrap items-center gap-x-3">
 								<h3 class="font-semibold wrap-anywhere"><bdi>{role.name}</bdi></h3>
-								<EntityId compact label={m.entity_id_role()} value={role.id} />
 							</div>
 							<p class="wrap-anywhere text-muted-foreground">
 								{m.workspace_roles_members({ count: role.holderCount })} · {role.permissions
@@ -147,6 +146,7 @@
 									{m.admin_roles_hasUsers()}
 								</p>
 							{/if}
+							<EntityId compact label={m.entity_id_role()} value={role.id} context={role.name} />
 						</div>
 						{#if workspace.isOwner}<div
 								role="group"
