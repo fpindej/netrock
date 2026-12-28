@@ -4,7 +4,7 @@ The assistant, personal credentials and saved history are off by default. An ins
 
 ## Local development
 
-After init, sign in as the development superuser and open **Platform → Assistant settings**. In **Set up the assistant**, choose OpenAI or Anthropic to reveal the model and API key fields. Check the model, then enter the provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. A [workspace owner](multitenancy.md#deployment-status) grants chat access separately.
+After init, sign in as the development superuser and open **Platform → Assistant settings**. In **Set up the assistant**, choose OpenAI or Anthropic to reveal the model and API key fields. Check the model, then enter the provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. Approved [workspace owners](multitenancy.md#workspace-role-levels-and-delegation) have all local assistant permissions automatically. They grant access to other members through local roles.
 
 The development catalog includes GPT-5.4 mini. GPT-5.4 and Claude Opus 4.6 additionally require `assistant.premium`. The UI flags those two models and Claude Sonnet 4.6 before use. These warnings use exact model IDs and do not estimate charges for custom deployments. Daily limits count requests, not money. Check [OpenAI pricing](https://developers.openai.com/api/docs/pricing/) or [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) for current rates.
 

@@ -24,14 +24,46 @@ For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an
 | Delegate global account or service administration | Platform roles, then Users | A platform administrator who can grant those permissions |
 | Admit someone to a particular workspace | Workspace → Members → Invite member | The owner sends an offer to a verified account. The recipient accepts on Home |
 | Define a local role or change its grants | Workspace → Roles | The owner creates a permission bundle for this workspace |
-| Assign local roles, suspend or remove one membership | Workspace → Members | The owner. Other memberships and the account stay intact |
+| Assign roles, suspend or resume a member | Workspace → Members | An owner or a [delegate within their limits](#workspace-role-levels-and-delegation) |
+| Remove a membership | Workspace → Members | An owner. Other memberships and the account stay intact |
 | Hand over local administration | Members → Actions → Offer ownership | The current owner initiates the transfer. The recipient accepts on Home. The former owner stays a member |
 
-**Where did Admin and User go?** These are historical Identity definitions used by the [upgrade](workspace-cutover.md). New accounts start without platform roles. New workspaces start without custom roles. Ownership gives local administrative authority. Calling a role “Admin” grants only the permissions selected for that role. A member can see their local grants under **Your access** even without permission to list other roles.
+**Where did Admin and User go?** These are historical Identity definitions used by the [upgrade](workspace-cutover.md). New accounts start without platform roles. New workspaces start without custom roles. Approved owners receive all reviewed workspace permissions automatically. Calling a role “Admin” grants only the permissions selected for that role. A member can see their local grants under **Your access** even without permission to list other roles.
 
 **Can a Superuser work inside a workspace?** Ask its owner for a member invitation, accept on Home, then use **Platform → Workspace directory → Open workspace** or the sidebar. The server checks membership on entry. An accepted ownership transfer can make that member the local administrator. Initial nomination and owner recovery require a separate non-operator account. [Diagnostics](tenant-boundaries.md#operator-diagnostics) show status and counts for 15 minutes.
 
 **Example.** Eva owns North and holds a Support role in South. In North she can invite members. In South she has the permissions selected for Support. If South removes her, its open tab loses access on the next checked request. Her North membership and global sign-in remain. A new invitation to South creates a new membership.
+
+## Workspace role levels and delegation
+
+**Existing owners gain access on upgrade.** Every approved owner of an active workspace receives all permissions in the reviewed workspace catalog, even with no assigned roles. This includes assistant use, history, personal keys and model tiers. Review owners and assistant policy before rollout. Deployment and workspace switches, limits, billing rules, private chats and personal key ownership still apply. The catalog contains no wildcard or platform grants. Adding a local permission to it extends owner access in every workspace.
+
+The server checks ownership on each admission and again during protected operations. No role, rank or stored grant changes when someone becomes an owner. Accepting a transfer gives the new owner full local access. The former owner keeps only their independently assigned permissions. Recovery can suspend a replaced owner. A locked, revoked or suspended owner cannot use automatic permissions.
+
+### Give someone limited member management
+
+1. Open **Roles** in the intended workspace. Create the ordinary roles first. New roles start at **No authority** and still grant their selected permissions.
+2. Create or edit a supervising role. Select **Manage lower-level members** and the permissions it may pass on. This gives the supervisor those permissions too. Review all holders before enabling the grant.
+3. Choose **Move**, select a level or a new space above the roles to manage, check the preview and save. With a mouse, drag the handle to a line for a new level or onto a group to tie. The Move dialog works with touch and keyboard. Moving up may require all holders to verify their email. Reissue invitations if their reviewed role changed.
+4. In **Members**, assign the supervising role to a verified member. Remove the delegation permission, remove the assignment or move the role to the base to end its authority. Check for other delegating roles too.
+
+For example, a lead who can manage members and view roles can assign a lower role with only **View roles**. They cannot assign one with assistant access unless a higher delegating role they hold also includes all that role's grants. A separate personal assistant grant cannot extend the delegation.
+
+| Action | Owner | Verified delegate above the base | Other member |
+|---|---|---|---|
+| Use local permissions | Entire local catalog | Own grants | Own grants |
+| Read roles | Yes | Yes | Requires `roles.view` |
+| Read masked roster | Yes | Yes | No |
+| Set roles, suspend or resume | Ordinary members | Eligible lower members only | No |
+| Invite or remove members, edit or move roles, delegate, transfer ownership, manage settings or read activity | Yes, subject to each operation's safeguards | No | No |
+
+Delegation starts off. Rank alone grants nothing. Equal ranks are peers. No level inherits permissions. A delegate cannot manage themselves, an owner, another delegate, a protected recovery membership or a pending transfer recipient. For **every** role the target holds or would hold, one of the actor's roles with `workspace.members.manage` must be strictly higher and cover that entire role's grants. This includes roles being removed and roles of suspended members. If the last eligible owner loses access, the workspace stays closed to delegates through recovery. A delegate can lift only a suspension imposed by a delegate. Owner-imposed and earlier suspensions require an owner. An administrative account lock invalidates prior delegation assignments. After unlocking and verifying the account, an owner must remove and reassign each delegating role to restore that power. Other grants remain independent. Reissue invitations carrying delegation after a lock, including ones sent while the account was locked. A member without roles is at the base. The same account can have different rights in each workspace.
+
+### Placement and conflict handling
+
+Under `/api/v1/t/{tenantId}`, read `GET roles` for the membership, catalog revision and assignment locks. Owners use `GET roles/{roleId}/placements` and submit an allowed option to `PUT roles/{roleId}/position` with the original `expectedMembershipId`, `expectedRevision`, `placement` and nullable `anchorRoleId`. The server chooses numeric ranks. A move can shift adjacent groups to make space, preserving other ties and recording a local `workspace_role.repositioned` event for every changed role.
+
+Keep the displayed rank and revision with the expected role, the role revision with the expected member state, and the role revision when issuing an invitation with a role. Never retry a stale change with a newly fetched revision without showing the new state. Writes recheck the session, membership and authority under locks. A 403 means the operation is forbidden, a 404 can mean access ended, and a 409 requires a fresh review. Invitations are checked against the exact role name, rank and grants again at acceptance.
 
 ## Navigate a workspace
 
@@ -65,7 +97,7 @@ A classification grants no permission. Authentication runs first. An unauthentic
 
 ### Workspace admission
 
-`GET /api/v1/t/{tenantId}/authority` returns the current member’s workspace name, tenant ID, membership ID, approved ownership flag and effective workspace permissions. It reads them from the admission query and sends `Cache-Control: no-store`. Use the IDs to distinguish duplicate names and separate memberships across a leave and rejoin. Never persist these grants as credentials. The read does not change the session or select a workspace for other tabs.
+`GET /api/v1/t/{tenantId}/authority` returns the current member’s workspace name, tenant ID, membership ID, approved ownership flag, `canManageMembers` and effective workspace permissions. It reads them from the admission query and sends `Cache-Control: no-store`. Use the IDs to distinguish duplicate names and separate memberships across a leave and rejoin. Never persist these grants as credentials. The read does not change the session or select a workspace for other tabs.
 
 The `workspaceId` constraint accepts only a nonempty UUID in canonical lowercase hyphenated form. Send lowercase IDs even on clients whose UUID formatter defaults to uppercase. Startup checks reserve selector names on MVC parameters and top-level input properties. Always take the workspace from `ITenantContext`. Never use a request payload or a global account administration service to establish workspace authority.
 
@@ -108,6 +140,8 @@ The [workspace design](tenant-boundaries.md) supersedes the original refresh-tok
 | Client and activation | #830, #832 | Rendered workflows, [isolation verification](tenant-isolation-tests.md) and reviewed cutover |
 
 ## Upgrading an Existing Project
+
+**From a build with workspaces.** Generate and apply the EF model delta before updating the API. `auth.WorkspaceMemberships.SuspendedByDelegate` defaults to false. `auth.WorkspaceRoleAssignments.DelegationApprovedAfterLockId` is nullable. Leave both at their defaults for existing rows. No role, rank or assignment backfill is needed. If a fork stored custom permission strings directly, check for collisions with the newly recognized `workspace.members.manage` before upgrading. Resolve any matches with the workspace owner first. Deploy the API before the frontend. Review [automatic owner access](#workspace-role-levels-and-delegation) and confirm that ordinary memberships have no delegated access by default.
 
 **From v2.6.3 to v3.0.0.** Keep the application’s existing migrations and snapshot. [Classify custom tables](tenant-boundaries.md#adding-a-mapped-table), then generate one migration for the full model delta. Use your initialized project name.
 
