@@ -8,6 +8,7 @@ import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import type { AssistantConversation, AssistantStatus, User } from '#lib/types';
 import { workspace as scope } from '../../lib/components/assistant/test-fixtures/workspace';
+import { AssistantHelp } from '#lib/components/assistant';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
 
@@ -328,6 +329,39 @@ it('requires explicit consent once to resume a workspace chat after a rotation',
 	await ask('Second question');
 	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
 	expect(client.POST.mock.calls[1]![1].body).not.toHaveProperty('previousCredentialRevision');
+});
+
+it('asks again if the workspace key changes after a reply and again before sending', async () => {
+	fixture();
+	const screen = await render(AssistantHelp, { workspace: scope, status });
+	const button = (name: string) => screen.getByRole('button', { name, exact: true });
+	const composer = screen.getByLabelText(m.assistant_help_questionLabel());
+	const rotate = (Gateway: string) =>
+		screen.rerender({ status: { ...status, workspaceKeyRevisions: { Gateway } } });
+	await button(m.assistant_chat_history()).click();
+	await screen.getByText('Recent sign-ins', { exact: true }).click();
+	await button('Use current key').click();
+	await composer.fill('First question');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(composer).toHaveValue('');
+
+	await rotate('00000000-0000-0000-0000-000000000007');
+	await button('Use current key').click();
+	const latest = '00000000-0000-0000-0000-000000000008';
+	await rotate(latest);
+	await composer.fill('Second question');
+	await userEvent.keyboard('{Enter}');
+	expect(client.POST).toHaveBeenCalledOnce();
+	await button('Use current key').click();
+	await composer.click();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(composer).toHaveValue('');
+	expect(client.POST).toHaveBeenCalledTimes(2);
+	expect(client.POST.mock.calls[1]![1].body).toMatchObject({
+		fundingSource: 'Workspace',
+		previousCredentialRevision: status.workspaceKeyRevisions!.Gateway,
+		credentialRevision: latest
+	});
 });
 
 it('does not retry a cancelled credential change before reloading the saved chat', async () => {
