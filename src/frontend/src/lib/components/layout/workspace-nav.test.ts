@@ -46,3 +46,12 @@ it('marks the server fallback when a policy read loses access', () => {
 	const links = workspaceLinks(owner, url('?view=assistant'), undefined, 'overview');
 	expect(links.filter((item) => item.active).map((item) => item.path)).toEqual([base]);
 });
+
+it('keeps checked links inactive on global pages without opening a workspace assistant panel', () => {
+	const links = workspaceLinks(owner, new URL('https://localhost/profile?view=members'), {
+		available: true,
+		tabOpen: false
+	});
+	expect(links.some((link) => link.path === base + '?view=members')).toBe(true);
+	expect(links.some((link) => link.active || link.panel)).toBe(false);
+});

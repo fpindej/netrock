@@ -44,7 +44,7 @@
 
 	const navItems: CommandItem[] = [
 		{
-			label: m.nav_dashboard,
+			label: () => (links.length ? m.nav_accountOverview() : m.nav_dashboard()),
 			icon: House,
 			action: () => {
 				close();

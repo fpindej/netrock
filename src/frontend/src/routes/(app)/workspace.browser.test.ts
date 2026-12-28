@@ -103,6 +103,7 @@ function fixture(
 const originalLocale = getLocale;
 const root = document.documentElement;
 beforeEach(() => {
+	sessionStorage.removeItem('workspace-navigation');
 	vi.setSystemTime(new Date(2026, 3, 14, 10));
 	route.url = new URL('http://localhost/dashboard');
 	route.params = {};

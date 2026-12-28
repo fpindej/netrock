@@ -28,7 +28,8 @@ export function workspaceLinks(
 	if (!workspace) return [];
 	const base = `t/${workspace.tenantId}` as const;
 	const overview = url.pathname === '/' + base;
-	if (!overview && !url.pathname.startsWith('/' + base + '/')) return [];
+	const local = overview || url.pathname.startsWith('/' + base + '/');
+	if (!local && url.pathname.startsWith('/t/')) return [];
 	// A denied query can render Overview even if the request asked for an owner view.
 	const view = overview ? (renderedView ?? url.searchParams.get('view')) : null;
 	const links: WorkspaceLink[] = [];
@@ -61,7 +62,7 @@ export function workspaceLinks(
 				active: view === 'audit'
 			}
 		);
-	if (assistant?.available)
+	if (local && assistant?.available)
 		links.push({
 			label: m.nav_assistant,
 			icon: Sparkles,

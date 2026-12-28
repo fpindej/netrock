@@ -150,6 +150,7 @@
 	"workspace_catalog_ownership_recovery_title": "Nezůstal žádný způsobilý vlastník",
 	"workspace_catalog_ownership_recovery": "Volbu „{recover}“ použijte, jen když nezůstal žádný způsobilý vlastník. Ověřte stav „{frozen}“ v části {diagnostics}. Stav „{active}“ sám o sobě o způsobilosti vlastníků nevypovídá.",
 	"nav_workspaceRoles": "Role",
+	"nav_accountOverview": "Přehled účtu",
 	"nav_account": "Účet",
 	"nav_workspaceDirectory": "Adresář prostorů",
 	"workspace_join_hint": "Nejste členem žádného prostoru. Požádejte vlastníka, aby váš ověřený účet pozval s místní rolí. Pozvánku přijměte na úvodní stránce.",

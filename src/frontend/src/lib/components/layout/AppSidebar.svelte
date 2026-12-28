@@ -40,7 +40,12 @@
 	type NavSection = { group: AdminGroup; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
-		{ title: m.nav_dashboard, path: routes.dashboard, icon: House, exact: true },
+		{
+			title: () => (links.length ? m.nav_accountOverview() : m.nav_dashboard()),
+			path: routes.dashboard,
+			icon: House,
+			exact: true
+		},
 		{ title: m.nav_profile, path: routes.profile, icon: User }
 	];
 

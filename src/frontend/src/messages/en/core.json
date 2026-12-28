@@ -150,6 +150,7 @@
 	"workspace_catalog_ownership_recovery_title": "No eligible owner remains",
 	"workspace_catalog_ownership_recovery": "Use “{recover}” only if no eligible owner remains. Check for “{frozen}” in {diagnostics}. “{active}” alone does not confirm owner eligibility.",
 	"nav_workspaceRoles": "Roles",
+	"nav_accountOverview": "Account overview",
 	"nav_account": "Account",
 	"nav_workspaceDirectory": "Workspace directory",
 	"workspace_join_hint": "You have no workspace memberships. Ask the owner to invite your verified account with a local role, then accept on Home.",

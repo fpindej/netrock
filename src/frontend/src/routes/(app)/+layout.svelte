@@ -1,5 +1,11 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import {
+		checkWorkspaceSelection,
+		readWorkspaceSelection,
+		rememberWorkspaceSelection,
+		clearWorkspaceSelection
+	} from '#lib/utils/workspace-navigation.ts';
 	import { Button } from '#lib/components/ui/button';
 	import type { WorkspaceAccess } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
@@ -32,10 +38,56 @@
 	let invalidated = $state.raw<WorkspaceAccess>();
 	let unavailable = $derived(!!snapshot && snapshot === invalidated);
 	let workspace = $derived(unavailable ? undefined : snapshot);
+	// A tab preference can supply navigation only. Page actions and the assistant use
+	// the explicit route's workspace, never the remembered one.
+	const scope = $derived({ userId: data.user.id, url: page.url, destinations: data.destinations });
+	let checked = $state.raw<{ scope: typeof scope; access?: WorkspaceAccess; excluded?: string }>();
+	const remembered = $derived(
+		!page.params.tenantId && checked?.scope === scope ? checked : undefined
+	);
+	const navigation = $derived(workspace ?? remembered?.access);
+
+	$effect(() => {
+		const current = scope;
+		if (page.params.tenantId) {
+			if (workspace) rememberWorkspaceSelection(current.userId, workspace);
+			else if (!unavailable) clearWorkspaceSelection();
+			return;
+		}
+
+		const selection = readWorkspaceSelection(current.userId);
+		if (!selection) return;
+		const lifetime = new AbortController();
+		let inFlight = false;
+		async function recheck() {
+			if (inFlight || document.hidden || !selection) return;
+			inFlight = true;
+			const result = await checkWorkspaceSelection(current.userId, {
+				signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)])
+			});
+			inFlight = false;
+			if (lifetime.signal.aborted) return;
+			if (result.status === 'valid') {
+				checked = { scope: current, access: result.workspace };
+			} else {
+				shortcutsState.isCommandPaletteOpen = false;
+				checked = { scope: current, excluded: selection.tenantId };
+			}
+		}
+		void recheck();
+		window.addEventListener('focus', recheck, { signal: lifetime.signal });
+		document.addEventListener('visibilitychange', recheck, { signal: lifetime.signal });
+		const timer = setInterval(recheck, 30000);
+		return () => {
+			lifetime.abort();
+			clearInterval(timer);
+		};
+	});
+
 	let workspaceLabel = $derived.by(() => {
-		if (!workspace) return;
-		const suffix = destinationLabels(data.destinations ?? []).get(workspace.tenantId);
-		return suffix ? workspace.name + ' · ' + suffix : workspace.name;
+		if (!navigation) return;
+		const suffix = destinationLabels(data.destinations ?? []).get(navigation.tenantId);
+		return suffix ? navigation.name + ' · ' + suffix : navigation.name;
 	});
 	let status = $derived(
 		workspace?.permissions.includes('assistant.use') &&
@@ -46,9 +98,10 @@
 	);
 	let destinations = $derived.by(() => {
 		if (unavailable) return null;
-		if (!page.params.tenantId || workspace || !data.destinations?.length) return data.destinations;
+		const excluded = page.params.tenantId ?? remembered?.excluded;
+		if (!excluded || workspace || !data.destinations?.length) return data.destinations;
 		// An unavailable workspace is not evidence that the account has no memberships.
-		const others = data.destinations.filter((entry) => entry.tenantId !== page.params.tenantId);
+		const others = data.destinations.filter((entry) => entry.tenantId !== excluded);
 		return others.length ? others : null;
 	});
 
@@ -100,12 +153,12 @@
 		{workspaceLabel}
 	>
 		{#snippet shell(panel)}
-			<CommandPalette user={data.user} {workspace} {workspaceLabel} />
+			<CommandPalette user={data.user} workspace={navigation} {workspaceLabel} />
 
 			<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-hidden">
-				<AppSidebar user={data.user} {workspace} {workspaceLabel} {destinations} />
+				<AppSidebar user={data.user} workspace={navigation} {workspaceLabel} {destinations} />
 				<Sidebar.Inset class="min-w-0">
-					<Header user={data.user} {workspaceLabel} tenantId={workspace?.tenantId} />
+					<Header user={data.user} {workspaceLabel} tenantId={navigation?.tenantId} />
 					{#if !data.user.emailConfirmed}
 						<EmailVerificationBanner />
 					{/if}

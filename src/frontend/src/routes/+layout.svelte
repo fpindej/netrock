@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { clearWorkspaceSelection } from '#lib/utils/workspace-navigation.ts';
+
 	import '../styles/index.css';
 	import 'flag-icons/css/flag-icons.min.css';
 	import { onMount } from 'svelte';
@@ -21,6 +23,10 @@
 	import { page } from '$app/state';
 
 	let { children } = $props();
+
+	$effect(() => {
+		if (!page.data.user) clearWorkspaceSelection();
+	});
 
 	let canonicalUrl = $derived(page.url.origin + page.url.pathname);
 

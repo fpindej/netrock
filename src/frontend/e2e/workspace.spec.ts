@@ -141,6 +141,32 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await target.click();
 			await expect(second.getByRole('heading', { name: 'Orchard' })).toBeVisible();
 			const orchard = second.url();
+			// A tab remembers only its own enrollment while account pages stay global.
+			const other = await context.newPage();
+			await openPage(other, orchard);
+			const overview = other.getByRole('link', { name: 'Overview', exact: true });
+			await other.getByRole('link', { name: 'Profile', exact: true }).click();
+			await expect(other).toHaveURL(/\/profile$/);
+			await expect(overview).toHaveAttribute('href', new URL(orchard).pathname);
+			await other.reload();
+			await expect(overview).toHaveAttribute('href', new URL(orchard).pathname);
+			await other.getByRole('link', { name: 'Account overview', exact: true }).click();
+			await expect(other).toHaveURL(/\/dashboard$/);
+			await expect(overview).toHaveAttribute('href', new URL(orchard).pathname);
+			await other.goBack();
+			await expect(other).toHaveURL(/\/profile$/);
+			await expect(overview).toHaveAttribute('href', new URL(orchard).pathname);
+			await other.goForward();
+			await expect(other).toHaveURL(/\/dashboard$/);
+			await other.getByRole('link', { name: 'Members', exact: true }).click();
+			await expect(other).toHaveURL(orchard + '?view=members');
+			await other.getByRole('link', { name: 'Settings', exact: true }).click();
+			await expect(other).toHaveURL(/\/settings$/);
+			await expect(overview).toHaveAttribute('href', new URL(orchard).pathname);
+			await expect(
+				recipient.getByRole('link', { name: 'Overview', exact: true })
+			).not.toHaveAttribute('href', new URL(orchard).pathname);
+
 			await recipient.getByRole('link', { name: 'Overview', exact: true }).click();
 			await recipient.getByLabel('Workspace name').fill('Northwind');
 			await recipient.getByRole('button', { name: 'Save name' }).click();
@@ -156,6 +182,12 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			const confirmation = operator.getByRole('alertdialog');
 			await confirmation.getByRole('button', { name: 'Suspend' }).click();
 			await expect(actions.getByRole('button', { name: 'Resume' })).toBeVisible();
+			await other.bringToFront();
+			await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+			await expect(overview).toHaveCount(0);
+			await expect(other.getByRole('button', { name: 'Account menu' })).toBeVisible();
+			await expect(other).toHaveURL(/\/settings$/);
+			await other.close();
 			await second.getByRole('button', { name: 'Save name' }).click();
 			await expect(second.getByLabel('Workspace name')).toHaveCount(0);
 			await recipient.reload();

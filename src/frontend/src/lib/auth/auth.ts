@@ -1,3 +1,4 @@
+import { clearWorkspaceSelection } from '#lib/utils/workspace-navigation.ts';
 import { goto, refreshAll } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { routes } from '#lib/config';
@@ -64,6 +65,7 @@ export async function getUser(
  * Logs out the current user by revoking tokens and redirecting to login.
  */
 export async function logout() {
+	clearWorkspaceSelection();
 	clearAllFormEdits();
 	try {
 		await browserClient.POST('/api/auth/logout');
@@ -77,6 +79,7 @@ export async function logout() {
 		await goto(resolve(routes.login));
 	} finally {
 		// A form that stayed open until the redirect may have kept its edits again.
+		clearWorkspaceSelection();
 		clearAllFormEdits();
 	}
 }
