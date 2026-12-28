@@ -61,6 +61,7 @@ public class AssistantSettingsController(
                 TimeoutSeconds = config.TimeoutSeconds,
                 Revision = config.Revision,
                 PersonalKeysEnabled = config.PersonalKeysEnabled,
+                WorkspaceKeysAllowed = config.WorkspaceKeysAllowed,
                 CanEnablePersonalKeys = config.CanEnablePersonalKeys
             } : null
         });

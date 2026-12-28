@@ -1,3 +1,4 @@
+using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Infrastructure.Features.Assistant.Options;
 
 namespace MyProject.Infrastructure.Features.Assistant.Services;
@@ -24,4 +25,5 @@ internal sealed class AssistantConnection
 /// Nonsecret scope of a workspace reservation, including the approved model. It outlives the provider's
 /// consumption of <see cref="AssistantConnection.Settings"/>, so rechecks never need the key.
 /// </summary>
-internal sealed record WorkspaceConnection(Guid TenantId, Guid MembershipId, Guid PolicyRevision, bool UsesHistory, string Model);
+internal sealed record WorkspaceConnection(Guid TenantId, Guid MembershipId, Guid PolicyRevision, bool UsesHistory, string Model,
+    AssistantFunding Funding, bool OwnerTest);

@@ -86,6 +86,27 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
     }
 
     [PostgresFact]
+    public async Task MixedClients_LegacyPlatformSelectionKeepsThePinnedCredentialAfterSwitchChanges()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var service = await ServiceAsync(db, _a);
+        var id = (await service.CreateAsync(default)).Value.Summary.Id;
+        await using var admin = Admin(database);
+        var row = await admin.Set<AssistantSetting>().SingleAsync();
+        var options = new AssistantOptions { Enabled = true, Model = "basic", ApiKey = "platform", EncryptionKey = new string('k', 32) };
+        var revision = AssistantSettingsService.PlatformKeyRevision(row, options, "Default", options.Catalog()["Default"]);
+        var funding = new AssistantFunding(AssistantFundingSource.Platform, revision);
+        var first = await service.PrepareAsync(id, "Default", "basic", funding, null, default);
+        Assert.True((await service.AppendAsync(first.Value, "One", Answer, default)).IsSuccess);
+        await admin.Set<AssistantSetting>().ExecuteUpdateAsync(s => s.SetProperty(x => x.ConnectionRevision, Guid.NewGuid()));
+        var second = await PrepareAsync(service, id);
+        Assert.Equal(funding, second.Funding);
+        Assert.True((await service.AppendAsync(second, "Two", Answer, default)).IsSuccess);
+        Assert.Equal(revision, (await service.GetAsync(id, default)).Value.Summary.CredentialRevision);
+    }
+
+    [PostgresFact]
     public async Task Rename_DoesNotExtendRetention()
     {
         await using var database = await SeedAsync();
@@ -456,6 +477,7 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
             Enabled = true,
             AllowPersonalKeys = true,
             ApiKey = "platform",
+            EncryptionKey = new string('k', 32),
             Model = "basic",
             BaseUrl = endpoint ?? new AssistantOptions().BaseUrl,
             Providers = new()

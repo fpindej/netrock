@@ -56,6 +56,27 @@ public class AssistantHistoryCodecTests
     }
 
     [Fact]
+    public void FundedMetadata_RequiresVersionTwoAndPinsPayerAndRevision()
+    {
+        var row = Guid.NewGuid();
+        var legacy = new AssistantHistoryDestination("Default", "model", "https://example.invalid", "Anthropic", false);
+        var target = legacy with { Funding = new AssistantFunding(AssistantFundingSource.Workspace, Guid.NewGuid()) };
+        var metadata = new WorkspaceHistoryMetadata("Title", target, Guid.NewGuid(), 1);
+        var ciphertext = _codec.SealWorkspaceMetadata(_binding, row, metadata);
+        var plaintext = _encryption.Decrypt(ciphertext);
+        const string funded = "assistant-history/workspace/v2";
+
+        Assert.Contains(funded, plaintext);
+        Assert.Equal(metadata, _codec.OpenWorkspaceMetadata(_binding, row, ciphertext));
+        Assert.Null(_codec.OpenWorkspaceMetadata(_binding, row,
+            _encryption.Encrypt(plaintext.Replace(funded, AssistantHistoryCodec.WorkspaceFormat))));
+        Assert.False(target.Matches(legacy));
+        Assert.False(target.Matches(target with { Funding = new AssistantFunding(AssistantFundingSource.Workspace, Guid.NewGuid()) }));
+        Assert.False(legacy.Matches(target));
+        Assert.True(legacy.Matches(target with { Funding = new AssistantFunding(AssistantFundingSource.Platform, Guid.NewGuid()) }));
+    }
+
+    [Fact]
     public void OpenWorkspace_AnyOtherTenantMembershipAccountOrConversation_IsNull()
     {
         var turn = _codec.SealWorkspaceTurn(_binding, 1, Turn);

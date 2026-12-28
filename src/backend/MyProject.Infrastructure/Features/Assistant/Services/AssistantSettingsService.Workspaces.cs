@@ -14,7 +14,7 @@ internal sealed partial class AssistantSettingsService
     private async Task<Result> ReserveWorkspaceAsync(AssistantQuestionInput question, CancellationToken ct)
     {
         // A workspace never implicitly chooses another model, provider or payment source.
-        if (workspace is null || question is not { Provider: { } name, Model: { } model }
+        if (workspace is null || question.Funding is not { } funding || question is not { Provider: { } name, Model: { } model }
             || !options.Value.Catalog().TryGetValue(name, out var destination) || !destination.Models.Contains(model))
         {
             return Unavailable();
@@ -29,26 +29,32 @@ internal sealed partial class AssistantSettingsService
         {
             refusal = null;
             if (!destination.RequiredGrants(model).All(grant.Allows) || (usesHistory && !grant.History)
-                || (question.PersonalKeyRevision is null && !grant.AllowsShared(destination, model)))
+                || (question.IsWorkspaceKeyTest && (!grant.Authority.IsOwner || funding.Source != AssistantFundingSource.Workspace)))
             {
                 return false;
             }
 
             string? key = null;
-            if (question.PersonalKeyRevision is Guid personal)
+            switch (funding.Source)
             {
-                if (personalKeys is null || !grant.PersonalKeys)
-                {
+                case AssistantFundingSource.Platform when grant.AllowsShared(destination, model)
+                    && (funding.Revision is null || funding.Revision == grant.PlatformKeyRevision(name, destination)):
+                    break;
+                case AssistantFundingSource.Personal when grant.PersonalKeys && personalKeys is not null
+                    && funding.Revision is Guid personal:
+                    key = await personalKeys.ResolveWorkspaceKeyAsync(grant, name, model, personal, token);
+                    break;
+                case AssistantFundingSource.Workspace when grant.WorkspaceKeys && grant.AllowsShared(destination, model)
+                    && workspaceKeys is not null && funding.Revision is Guid workspaceRevision:
+                    var row = await dbContext.Set<AssistantWorkspaceKey>().AsNoTracking().SingleOrDefaultAsync(x =>
+                        x.TenantId == grant.TenantId && x.Provider == name && x.Revision == workspaceRevision, token);
+                    key = row is null ? null : workspaceKeys.Open(row, destination);
+                    break;
+                default:
                     return false;
-                }
-                key = await personalKeys.ResolveWorkspaceKeyAsync(grant, name, model, personal, token);
-                if (key is null)
-                {
-                    return false;
-                }
             }
 
-            var settings = Resolve(grant.Deployment, name, model, key);
+            var settings = Resolve(grant.Deployment, name, model, funding.Source, key);
             if (!settings.IsConfigured)
             {
                 return false;
@@ -60,6 +66,20 @@ internal sealed partial class AssistantSettingsService
             {
                 refusal = reservation.Outcome;
                 return false;
+            }
+
+            // Attribute the already serialized reservation. This aggregate cannot increase a quota or split it by payer.
+            await dbContext.Database.ExecuteSqlAsync($"""
+                INSERT INTO auth."AssistantFundingUsage" AS u ("TenantId", "Provider", "Model", "Source", "Day", "Requests")
+                VALUES ({grant.TenantId}, {name}, {model}, {funding.Source.ToString()}, {reservation.Day}, 1)
+                ON CONFLICT ("TenantId", "Source", "Provider", "Model") DO UPDATE
+                    SET "Requests" = CASE WHEN u."Day" = EXCLUDED."Day" THEN u."Requests" + 1 ELSE 1 END,
+                        "Day" = EXCLUDED."Day"
+                """, token);
+            if (question.IsWorkspaceKeyTest)
+            {
+                await dbContext.AppendWorkspaceAuditAsync(grant.TenantId, Guid.NewGuid(), grant.MembershipId,
+                    "assistant_key.test_reserved", timeProvider.GetUtcNow().UtcDateTime, token, funding.Revision);
             }
 
             await AppendDeploymentMilestoneAsync(reservation, limits.Deployment, token);
@@ -74,7 +94,8 @@ internal sealed partial class AssistantSettingsService
                     $"assistant.usage.{milestone}", timeProvider.GetUtcNow().UtcDateTime, token);
             }
 
-            binding = new WorkspaceConnection(grant.TenantId, grant.MembershipId, grant.PolicyRevision, usesHistory, model);
+            binding = new WorkspaceConnection(grant.TenantId, grant.MembershipId, grant.PolicyRevision, usesHistory, model,
+                funding, question.IsWorkspaceKeyTest);
             revision = grant.Deployment.ConnectionRevision;
             selected = settings;
             return true;
@@ -92,7 +113,7 @@ internal sealed partial class AssistantSettingsService
 
         // Publish only the successful attempt. Any provider I/O happens after the commit and outside retries.
         connection.Provider = name;
-        connection.PersonalKeyRevision = question.PersonalKeyRevision;
+        connection.PersonalKeyRevision = funding.Source == AssistantFundingSource.Personal ? funding.Revision : null;
         connection.Revision = revision;
         connection.Workspace = binding;
         connection.Settings = selected;
@@ -120,9 +141,7 @@ internal sealed partial class AssistantSettingsService
             grant.TenantId == expected.TenantId && grant.MembershipId == expected.MembershipId
             && grant.Deployment.ConnectionRevision == connection.Revision && grant.PolicyRevision == expected.PolicyRevision
             && (!expected.UsesHistory || grant.History) && destination.RequiredGrants(model).All(grant.Allows)
-            && (connection.PersonalKeyRevision is not Guid personal ? grant.AllowsShared(destination, model)
-                : (grant.PersonalKeys &&
-                await dbContext.Set<AssistantPersonalKey>().AnyAsync(k =>
-                    k.UserId == grant.UserId && k.Provider == name && k.Revision == personal, token))), ct);
+            && (!expected.OwnerTest || grant.Authority.IsOwner)
+            && await grant.FundingIsCurrentAsync(dbContext, name, model, destination, expected.Funding, token), ct);
     }
 }

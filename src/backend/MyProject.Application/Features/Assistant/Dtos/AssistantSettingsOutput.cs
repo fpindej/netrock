@@ -28,6 +28,8 @@ public sealed record AssistantConfigurationOutput(
     public string[]? KeyProviders { get; init; }
     /// <summary>Whether personal keys are on, after server policy.</summary>
     public bool PersonalKeysEnabled { get; init; }
+    /// <summary>Server policy permits workspace funding. Discloses no workspace connections.</summary>
+    public bool? WorkspaceKeysAllowed { get; init; }
     /// <summary>Whether server policy lets an operator turn personal keys on.</summary>
     public bool CanEnablePersonalKeys { get; init; }
 }

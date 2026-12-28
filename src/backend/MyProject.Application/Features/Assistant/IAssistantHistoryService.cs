@@ -24,6 +24,10 @@ public interface IAssistantHistoryService
     /// <summary>Checks ownership, capacity and destination before reserving a request.</summary>
     Task<Result<AssistantHistoryContext>> PrepareAsync(Guid id, string provider, string model, bool personal, CancellationToken ct);
 
+    /// <summary>Checks the pinned funding source and credential before disclosing earlier turns to a provider.</summary>
+    Task<Result<AssistantHistoryContext>> PrepareAsync(Guid id, string provider, string model, AssistantFunding funding,
+        Guid? previousCredentialRevision, CancellationToken ct);
+
     /// <summary>Commits a completed turn only if the turns and destination of the owned conversation are unchanged.</summary>
     Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output, CancellationToken ct);
 }

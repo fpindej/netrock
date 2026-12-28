@@ -40,7 +40,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         await using var reader = database.CreateContext();
         string[] local =
         [
-            AppPermissions.Assistant.History, AppPermissions.Assistant.PersonalKeys,
+            AppPermissions.Assistant.History, AppPermissions.Assistant.PersonalKeys, AppPermissions.Assistant.WorkspaceKeys,
             AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted
         ];
         foreach (var permission in local.Append(AppPermissions.Assistant.Tools).Append(AppPermissions.Assistant.Actions))

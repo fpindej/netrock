@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MyProject.Application.Cryptography;
+using MyProject.Application.Features.Assistant.Dtos;
 
 namespace MyProject.Infrastructure.Features.Assistant.Services;
 
@@ -10,7 +11,28 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// <param name="BaseUrl">Endpoint the provider was reached at.</param>
 /// <param name="Protocol">Wire protocol of the endpoint.</param>
 /// <param name="Personal">Whether the member's personal key pays, rather than the platform or workspace.</param>
-internal sealed record AssistantHistoryDestination(string Provider, string Model, string BaseUrl, string Protocol, bool Personal);
+internal sealed record AssistantHistoryDestination(string Provider, string Model, string BaseUrl, string Protocol, bool Personal)
+{
+    /// <summary>Absent in v1. A versioned envelope prevents an older server from dropping the payer binding.</summary>
+    public AssistantFunding? Funding { get; init; }
+
+    /// <summary>Old rows have only a personal flag. They cannot represent a workspace payer.</summary>
+    internal AssistantFundingSource Source => Funding?.Source
+        ?? (Personal ? AssistantFundingSource.Personal : AssistantFundingSource.Platform);
+
+    /// <summary>Upgrade a v1 target only when the original payer and destination still match.</summary>
+    internal bool Matches(AssistantHistoryDestination candidate, Guid? previousRevision = null)
+    {
+        if (previousRevision is Guid previous)
+        {
+            // Explicit consent compares both revisions. A replacement can never switch payer or destination.
+            return Funding?.Revision == previous && candidate.Funding is { Revision: not null } next
+                && next.Revision != previous && this == candidate with { Funding = next with { Revision = previous } };
+        }
+        return Funding is not null ? this == candidate
+            : Source == candidate.Source && this == candidate with { Funding = null };
+    }
+}
 
 /// <summary>
 /// Content version of a single-tenant conversation. A rename rotates the row revision but keeps this, so a running
@@ -59,6 +81,11 @@ internal sealed class AssistantHistoryCodec(ISecretEncryptionService encryption)
 {
     /// <summary>Marks the workspace envelope, version 1.</summary>
     internal const string WorkspaceFormat = "assistant-history/workspace/v1";
+
+    private const string FundedFormat = "assistant-history/workspace/v2";
+
+    private static string FormatFor<T>(T payload) =>
+        payload is WorkspaceHistoryMetadata { Target.Funding: not null } ? FundedFormat : WorkspaceFormat;
 
     private const string MetadataKind = "metadata";
     private const string TurnKind = "turn";
@@ -109,7 +136,7 @@ internal sealed class AssistantHistoryCodec(ISecretEncryptionService encryption)
             throw new ArgumentException("A workspace history binding needs every identifier.", nameof(binding));
         }
 
-        return encryption.Encrypt(JsonSerializer.Serialize(new WorkspaceEnvelope<T>(WorkspaceFormat, kind,
+        return encryption.Encrypt(JsonSerializer.Serialize(new WorkspaceEnvelope<T>(FormatFor(payload), kind,
             binding.TenantId, binding.MembershipId, binding.AccountId, binding.ConversationId, position, rowRevision, payload)));
     }
 
@@ -118,7 +145,7 @@ internal sealed class AssistantHistoryCodec(ISecretEncryptionService encryption)
     {
         var envelope = Open<WorkspaceEnvelope<T>>(ciphertext);
         return envelope is not null && IsComplete(binding)
-            && envelope.Format == WorkspaceFormat && envelope.Kind == kind
+            && envelope.Format == FormatFor(envelope.Payload) && envelope.Kind == kind
             && envelope.Tenant == binding.TenantId && envelope.Membership == binding.MembershipId
             && envelope.Account == binding.AccountId && envelope.Conversation == binding.ConversationId
             && envelope.Position == position && envelope.RowRevision == rowRevision

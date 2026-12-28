@@ -288,7 +288,7 @@ check_seeder() {
         password=$runtime_password
     fi
     local expected='Database initialization completed' require_cutover=0
-    if [ "$snapshot" = after ] && has_cutover; then
+    if { [ "$snapshot" = after ] && has_cutover; } || { [ "$snapshot" = before ] && [ -f "$OLD/$CUTOVER" ]; }; then
         expected='Startup refused before workspace cutover'
         require_cutover=1
     fi
@@ -557,7 +557,7 @@ done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
 
 if has_cutover; then
-    step 'Refuse fresh opt-in on a migrated v2.6.3 installation awaiting cutover'
+    step "Refuse fresh opt-in on a migrated $FROM installation awaiting cutover"
     if run_preparation false true; then
         fail 'legacy installation accepted a fresh multiple-workspace opt-in'
     fi
@@ -644,9 +644,18 @@ new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
 cp "$R/catalog-before.txt" "$WORK/expected"
 if [ "$old_catalog" != "$new_catalog" ]; then
     case "$old_catalog:$new_catalog" in
+        1788343e2a3663ecffcfdaf277a77c949d53adf4:1f95affc92e8798de60bd5ecf5b7cdffcf8f4523)
+            echo 'permission Tenant assistant.workspace_keys' >>"$WORK/expected"
+            echo 'reviewed: the only new permission since v3.2.0 is a local workspace grant (#927)'
+            ;;
         f465c22603316fd3c8ca72048252f8c5ed17eeed:6723f28040f44341b665733b3612daee8f863872|\
-        f465c22603316fd3c8ca72048252f8c5ed17eeed:1788343e2a3663ecffcfdaf277a77c949d53adf4)
-            if [ "$new_catalog" = 1788343e2a3663ecffcfdaf277a77c949d53adf4 ]; then
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:1788343e2a3663ecffcfdaf277a77c949d53adf4|\
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:1f95affc92e8798de60bd5ecf5b7cdffcf8f4523)
+            if [ "$new_catalog" = 1f95affc92e8798de60bd5ecf5b7cdffcf8f4523 ]; then
+                echo 'permission Tenant assistant.workspace_keys' >>"$WORK/expected"
+                echo 'reviewed: workspace billing requires an owner or explicit local grant, never imported (#927)'
+            fi
+            if [ "$new_catalog" != 6723f28040f44341b665733b3612daee8f863872 ]; then
                 echo 'permission Tenant workspace.members.manage' >>"$WORK/expected"
                 echo 'reviewed: owners gain the local catalog, member delegation is opt-in and never imported (#916)'
             fi
@@ -673,6 +682,12 @@ if has_cutover; then
         "$R/catalog-before.txt" "$R/catalog-after.txt" | LC_ALL=C sort >"$WORK/new-grants"
     awk -F"'" '/c\."ClaimValue" IN \(/,/\);/ { for (i = 2; i <= NF; i += 2) print $i }' \
         "$NEW/$CUTOVER" | LC_ALL=C sort >"$WORK/blocked-grants"
+    # When the baseline already shipped cutover, keep its existing denylist too.
+    if [ -f "$OLD/$CUTOVER" ]; then
+        awk -F"'" '/c\."ClaimValue" IN \(/,/\);/ { for (i = 2; i <= NF; i += 2) print $i }' \
+            "$OLD/$CUTOVER" >>"$WORK/new-grants"
+        LC_ALL=C sort -u -o "$WORK/new-grants" "$WORK/new-grants"
+    fi
     diff -u "$WORK/new-grants" "$WORK/blocked-grants" || fail 'cutover must reject every newly recognized platform grant'
 
     # Offline receipts use a literal action immediately following the two ID columns.

@@ -158,8 +158,10 @@ public static class AppPermissions
         public const string Use = "assistant.use";
         /// <summary>Save and manage private conversations.</summary>
         public const string History = "assistant.history";
-        /// <summary>Use an owner-provided key on approved connections.</summary>
+        /// <summary>Use a personal key on approved connections.</summary>
         public const string PersonalKeys = "assistant.personal_keys";
+        /// <summary>Charge approved assistant requests to the current workspace.</summary>
+        public const string WorkspaceKeys = "assistant.workspace_keys";
         /// <summary>Use higher-cost models.</summary>
         public const string Premium = "assistant.premium";
         /// <summary>Use restricted models.</summary>

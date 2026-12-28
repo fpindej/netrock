@@ -155,14 +155,30 @@ internal sealed class WorkspaceAssistantHistoryService(
     /// <inheritdoc />
     public Task<Result<AssistantHistoryContext>> PrepareAsync(Guid id, string provider, string model, bool personal,
         CancellationToken ct) =>
+        PrepareAsync(id, provider, model, new AssistantFunding(
+            personal ? AssistantFundingSource.Personal : AssistantFundingSource.Platform, null), null, ct);
+
+    /// <inheritdoc />
+    public Task<Result<AssistantHistoryContext>> PrepareAsync(Guid id, string provider, string model,
+        AssistantFunding funding, Guid? previousCredentialRevision, CancellationToken ct) =>
         ReadAsync(async (grant, cutoff, token) =>
         {
+            var personal = funding.Source == AssistantFundingSource.Personal;
             if (!Permits(grant, provider, model, personal) || await LoadAsync(grant, id, cutoff, token) is not { } loaded)
             {
                 return Unavailable<AssistantHistoryContext>();
             }
+            // A legacy client can continue an explicitly bound chat only on its original payer and key.
+            // Pass the sealed revision back to the reservation so an intervening rotation still fails.
+            var selected = funding;
+            if (funding.Revision is null && loaded.Metadata.Target?.Funding is { } pinned && pinned.Source == funding.Source)
+            {
+                selected = pinned;
+            }
             // As in single-tenant history, a destination outside the catalog or other than the bound one conflicts.
-            if (Resolve(provider, model, personal) is not { } target || (loaded.Metadata.Target is { } bound && bound != target))
+            if (Resolve(provider, model, personal, selected) is not { } target
+                || (loaded.Metadata.Target is { } bound ? !bound.Matches(target, previousCredentialRevision)
+                    : previousCredentialRevision.HasValue))
             {
                 return Conflict<AssistantHistoryContext>();
             }
@@ -173,7 +189,8 @@ internal sealed class WorkspaceAssistantHistoryService(
 
             return await ReadTurnsAsync(loaded, forPrompt: true, token) is { } turns
                 ? Result<AssistantHistoryContext>.Success(new(loaded.Row.Id, grant.UserId,
-                    loaded.Metadata.ContentRevision, provider, model, personal, turns))
+                    loaded.Metadata.ContentRevision, provider, model, personal, turns)
+                { Funding = target.Funding, PreviousCredentialRevision = previousCredentialRevision })
                 : Unavailable<AssistantHistoryContext>();
         }, ct);
 
@@ -188,20 +205,27 @@ internal sealed class WorkspaceAssistantHistoryService(
             {
                 return Unavailable<bool>();
             }
-            if (Resolve(context.Provider, context.Model, context.Personal) is not { } target
+            if (Resolve(context.Provider, context.Model, context.Personal, context.Legacy ? null : context.Funding) is not { } target
                 || (output.Provider is { } answered && answered != context.Provider))
             {
                 return Conflict<bool>();
             }
 
             await LockAsync(grant, context.Id, token);
+            if (context.Funding is { } funding && !await grant.FundingIsCurrentAsync(db, context.Provider,
+                context.Model, options.Value.Catalog()[context.Provider], funding, token))
+            {
+                return Unavailable<bool>();
+            }
+
             if (await LoadAsync(grant, context.Id, Cutoff(now), token) is not { } loaded)
             {
                 return Conflict<bool>();
             }
             var row = loaded.Row;
             if (row.TurnCount >= MaxTurns || loaded.Metadata.ContentRevision != context.Revision
-                || (loaded.Metadata.Target is { } bound && bound != target))
+                || (loaded.Metadata.Target is { } bound ? !bound.Matches(target, context.PreviousCredentialRevision)
+                    : context.PreviousCredentialRevision.HasValue))
             {
                 return Conflict<bool>();
             }
@@ -312,9 +336,13 @@ internal sealed class WorkspaceAssistantHistoryService(
         return turns;
     }
 
-    private AssistantHistoryDestination? Resolve(string provider, string model, bool personal) =>
+    private AssistantHistoryDestination? Resolve(string provider, string model, bool personal, AssistantFunding? funding) =>
         options.Value.Catalog().TryGetValue(provider, out var destination) && destination.Models.Contains(model)
+            && (funding?.Source != AssistantFundingSource.Workspace || funding.Value.Revision.HasValue)
             ? new AssistantHistoryDestination(provider, model, destination.BaseUrl, destination.Protocol, personal)
+            {
+                Funding = funding?.Revision is null ? null : funding
+            }
             : null;
 
     // The member's live grant must still cover the model tier and, for a personal key, personal keys. A catalog miss is
@@ -326,7 +354,11 @@ internal sealed class WorkspaceAssistantHistoryService(
 
     private static AssistantConversationSummary Summary(WorkspaceConversation row, WorkspaceHistoryMetadata metadata) =>
         new(row.Id, metadata.Title, row.UpdatedAt, row.TurnCount, metadata.Target?.Provider, metadata.Target?.Model,
-            metadata.Target?.Personal ?? false);
+            metadata.Target?.Personal ?? false)
+        {
+            FundingSource = metadata.Target?.Source,
+            CredentialRevision = metadata.Target?.Funding?.Revision
+        };
 
     // A member without the history grant is refused. A grant the workspace or deployment switched off is unavailable.
     private static Result<T>? Refusal<T>(WorkspaceAssistantGrant grant) =>
