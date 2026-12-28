@@ -41,9 +41,6 @@
 		status: AssistantStatus;
 		expanded?: boolean;
 		visible?: boolean;
-		usedToday?: number;
-		userLimit?: number;
-		sharedLimitReached?: boolean;
 		workspace: ChatWorkspace;
 		workspaceLabel?: string;
 		navigate?: (question: string) => Promise<string>;
@@ -63,9 +60,6 @@
 		status,
 		visible = true,
 		expanded = false,
-		usedToday,
-		userLimit,
-		sharedLimitReached,
 		workspace,
 		workspaceLabel,
 		navigate,
@@ -217,6 +211,11 @@
 	const selection = $derived(chosen ?? (replacement ? undefined : current));
 	const modelIndex = $derived(choices.findIndex((choice) => sameSelection(choice, selection)));
 	const unavailable = $derived((!!chosen || bound) && modelIndex < 0 && !loadingKeys);
+
+	// Never leave consent for a superseded key on screen.
+	$effect(() => {
+		if (confirmCharge && !loadingKeys && modelIndex < 0) confirmCharge = undefined;
+	});
 
 	const notice = $derived(
 		loadingKeys || changedKey
@@ -389,10 +388,7 @@
 	);
 	const busy = $derived(pending || reloading || cooldown.active || historyBusy);
 	function atLimit() {
-		return (
-			(usedToday ?? status.usedToday) >= (userLimit ?? status.userLimit) ||
-			(sharedLimitReached ?? status.sharedLimitReached)
-		);
+		return status.usedToday >= status.userLimit || status.sharedLimitReached;
 	}
 	let canAsk = $derived(trimmed.length > 0 && question.length <= MAX_QUESTION_LENGTH && !busy);
 	let suggestedQuestions = $derived(
@@ -406,6 +402,19 @@
 	const questionId = 'assistant-help-question';
 	const hintId = 'assistant-help-hint';
 	const counterId = 'assistant-help-counter';
+
+	async function unavailableChat(prompt: Prompt, signal: AbortSignal) {
+		if (!prompt.conversationId || !verify) {
+			onDenied?.();
+			return;
+		}
+		// A missing saved chat can return the same error as lost access, even
+		// after delivery. Verify the grant and require an explicit history read.
+		if ((await verify()) && !signal.aborted) {
+			reloadRequired = true;
+			last = undefined;
+		}
+	}
 
 	async function send(
 		text: string,
@@ -495,36 +504,41 @@
 			}
 			// Personal revisions are not part of member status. Refresh them before
 			// a paid send and require fresh consent if this exact key changed.
-			if (prompt.fundingSource === 'Personal') {
-				if (
-					!(await loadPersonalKeys(request.signal)) ||
-					!choices.some((choice) => sameSelection(choice, prompt))
-				) {
-					if (!request.signal.aborted) last = undefined;
-					return;
-				}
-				request.signal.throwIfAborted();
+			if (prompt.fundingSource === 'Personal' && !(await loadPersonalKeys(request.signal))) {
+				if (!request.signal.aborted) last = undefined;
+				return;
+			}
+			// Verification can publish a new shared revision while consent is pending.
+			await tick();
+			request.signal.throwIfAborted();
+			if (!active() || !choices.some((choice) => sameSelection(choice, prompt))) {
+				last = undefined;
+				return;
 			}
 			writingSaved = !!prompt.conversationId;
+			// Temporary chats have no history to reconcile an interrupted charge.
+			// Restore consent only after a complete answer.
+			if (!writingSaved) acknowledged = undefined;
 			reloadRequired = !!prompt.previousCredentialRevision;
 			const { data, response, error } = await ask(workspace, prompt, request.signal);
 
 			request.signal.throwIfAborted();
+			const code = getErrorCode(error);
 			if (
-				[401, 403, 404].includes(response.status) ||
-				[
-					'assistant_not_available',
-					'assistant_disabled_by_environment',
-					'assistant_not_configured'
-				].includes(getErrorCode(error) ?? '')
+				[401, 403].includes(response.status) ||
+				code === 'assistant_disabled_by_environment' ||
+				code === 'assistant_not_configured'
 			) {
 				onDenied?.();
+			} else if (response.status === 404 || code === 'assistant_not_available') {
+				await unavailableChat(prompt, request.signal);
 			} else if (response.ok && data) {
 				const result = await readAnswer(data, request.signal, (delta) => (partial += delta));
 				request.signal.throwIfAborted();
 				if ('code' in result) {
 					reloadRequired = result.code === 'assistant_history_conflict';
-					if (result.code === 'assistant_not_available') onDenied?.();
+					if (result.code === 'assistant_not_available')
+						await unavailableChat(prompt, request.signal);
 					else failure = getErrorMessage(result, m.assistant_help_error());
 					return;
 				}
@@ -543,6 +557,7 @@
 					chosen = undefined;
 					historyVersion++;
 				}
+				if (!prompt.conversationId) acknowledged = sent;
 				history.push({
 					prompt,
 					text: partial,
@@ -558,9 +573,7 @@
 					: m.error_rateLimitedDescription();
 			} else {
 				reloadRequired =
-					!!chatBinding &&
-					(getErrorCode(error) === 'assistant_history_conflict' ||
-						(response.status >= 500 && !!prompt.previousCredentialRevision));
+					!!chatBinding && (code === 'assistant_history_conflict' || response.status >= 500);
 				failure = getErrorMessage(error, m.assistant_help_error());
 			}
 		} catch {
@@ -793,13 +806,13 @@
 							</p>{/if}
 						<p class="font-medium tabular-nums">
 							{m.assistant_chat_usage({
-								used: usedToday ?? status.usedToday,
-								limit: userLimit ?? status.userLimit
+								used: status.usedToday,
+								limit: status.userLimit
 							})}
 						</p>
 					</div>
 				{/if}
-				{#if sharedLimitReached ?? status.sharedLimitReached}<p role="status">
+				{#if status.sharedLimitReached}<p role="status">
 						{m.assistant_shared_limit()}
 					</p>{/if}
 				{#if reloadRequired && !pending}

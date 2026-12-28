@@ -1,5 +1,5 @@
 import { page as appPage } from '$app/state';
-import { afterNavigate, goto, type AfterNavigate } from '$app/navigation';
+import { afterNavigate, goto, refreshAll, type AfterNavigate } from '$app/navigation';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -502,6 +502,24 @@ it('runs Czech navigation locally, keeps the transcript and sends no account con
 	} finally {
 		overwriteGetLocale(original);
 	}
+});
+
+it('drops retained chat on an account-page policy change without renewing the grant there', async () => {
+	const get = mockStatus(true);
+	const screen = await render(MobileShell, { user, status });
+	await screen.getByRole('button', { name: 'Ask a question' }).click();
+	await screen.getByLabelText('Your question').fill('Private draft');
+	get.mockImplementation(
+		async (path) =>
+			({
+				response: new Response(),
+				data: path === '/api/users/me' ? user : { ...status, historyEnabled: true }
+			}) as unknown as GetResult
+	);
+	visitAccount('settings');
+	await vi.waitFor(() => expect(document.querySelector('textarea')).toBeNull());
+	expect(refreshAll).not.toHaveBeenCalled();
+	expect(document.body.textContent).not.toContain('Private draft');
 });
 
 it('does not wait for a delayed identity response before honoring a revoked status', async () => {
