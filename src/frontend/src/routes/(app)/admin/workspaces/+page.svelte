@@ -111,6 +111,10 @@
 								>
 									{m.workspace_catalog_open()}
 								</a>
+							{:else if entry.status === 'Active' && data.destinations}
+								<span class="text-sm text-muted-foreground">
+									{m.workspace_membership_required()}
+								</span>
 							{/if}
 							{#if entry.status !== 'Pending'}
 								<Button variant="ghost" onclick={(e) => openSupport(e, entry)}>

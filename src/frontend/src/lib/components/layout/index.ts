@@ -8,3 +8,4 @@ export { default as ThemeToggle } from './ThemeToggle.svelte';
 export { default as UserNav } from './UserNav.svelte';
 export { default as ShortcutsHelp } from './ShortcutsHelp.svelte';
 export { adminPageNav } from './admin-nav';
+export { watchWorkspace } from './workspace-access';

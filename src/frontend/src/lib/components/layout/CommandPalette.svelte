@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { useAssistant } from '#lib/components/assistant';
+	import { workspaceLinks } from './workspace-nav';
 	import * as Command from '#lib/components/ui/command';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -14,13 +17,17 @@
 	import { House, User, Settings, Sun, LogOut } from '@lucide/svelte';
 	import { adminPageNav } from './admin-nav';
 	import type { LucideIcon } from '@lucide/svelte';
-	import type { User as UserType } from '#lib/types';
+	import type { User as UserType, WorkspaceAccess } from '#lib/types';
 
 	interface Props {
+		workspace?: WorkspaceAccess;
+		workspaceLabel?: string;
 		user: UserType | null | undefined;
 	}
 
-	let { user }: Props = $props();
+	let { user, workspace, workspaceLabel }: Props = $props();
+	const assistant = useAssistant();
+	let links = $derived(workspaceLinks(workspace, page.url, assistant));
 
 	type CommandItem = {
 		label: () => string;
@@ -114,7 +121,28 @@
 	<Command.List class="sm:max-h-[min(34rem,calc(100dvh-11rem))]">
 		<Command.Empty>{m.commandPalette_noResults()}</Command.Empty>
 
-		<Command.Group heading={m.commandPalette_navigation()}>
+		{#if links.length}
+			<Command.Group
+				value="workspace"
+				heading={workspaceLabel}
+				class="[&_[data-slot=command-group-heading]]:wrap-anywhere"
+			>
+				{#each links as item (item.path)}
+					<Command.Item
+						aria-current={item.active ? 'page' : undefined}
+						onSelect={() => {
+							close();
+							if (item.panel) assistant?.show();
+							else goto(resolve(item.path));
+						}}
+					>
+						<item.icon aria-hidden="true" />
+						<span>{item.label()}</span>
+					</Command.Item>
+				{/each}
+			</Command.Group>
+		{/if}
+		<Command.Group heading={links.length ? m.nav_account() : m.commandPalette_navigation()}>
 			{#each navItems as item (item.label())}
 				<Command.Item onSelect={item.action}>
 					<item.icon />

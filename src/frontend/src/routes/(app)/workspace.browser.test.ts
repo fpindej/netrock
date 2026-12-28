@@ -85,6 +85,8 @@ function fixture(
 	path: string,
 	options?: { params?: { query?: { pendingInvitationsOnly?: boolean } } }
 ) {
+	if (path === '/api/v1/t/{tenantId}/authority')
+		return { data: route.data.workspace, response: new Response() };
 	if (path === '/api/v1/admin/users' && options?.params?.query?.pendingInvitationsOnly)
 		return { data: { totalCount: 2, items: [] }, response: new Response() };
 	if (path === '/api/v1/admin/jobs' && innerWidth === 320)
@@ -455,6 +457,8 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 
 	let available = true;
 	get.mockImplementation((path: string) => {
+		if (path === '/api/v1/t/{tenantId}/authority')
+			return { data: workspace, response: new Response() };
 		if (path === '/api/users/me') return { data: user, response: new Response() };
 		if (path === '/api/v1/t/{tenantId}/assistant/status')
 			return { data: { ...status, isAvailable: available }, response: new Response() };
@@ -633,6 +637,7 @@ it.each([
 		if (width < 768)
 			await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
 		const trigger = page.getByRole('button', { name: /North Studio.*0000000a/ });
+		await capture('workspace-drawer-' + width);
 		await trigger.click();
 		const menu = page.getByRole('menu');
 		await expect.element(menu).toBeVisible();
@@ -1678,6 +1683,8 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 		const base = '/api/v1/t/{tenantId}/assistant/';
 		let liveMember = memberId;
 		get.mockImplementation((path: string) => {
+			if (path === '/api/v1/t/{tenantId}/authority')
+				return { data: workspace, response: new Response() };
 			if (path === '/api/users/me') return { data: user, response: new Response() };
 			if (path === base + 'status')
 				return { data: { ...status, membershipId: liveMember }, response: new Response() };
@@ -1733,7 +1740,9 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 				expect(goto).toHaveBeenCalledWith('/t/' + first + '/assistant');
 			}
 			await settle();
-			await expect.element(page.getByText('North Studio · 0000000a')).toBeVisible();
+			await expect
+				.element(page.getByRole('dialog').getByText('North Studio · 0000000a'))
+				.toBeVisible();
 			expect(root.scrollWidth).toBe(width);
 			await capture((expanded ? 'workspace-expanded-' : 'workspace-chat-') + width);
 			const input = screen.getByLabelText(m.assistant_help_questionLabel());
@@ -2017,4 +2026,62 @@ it.each([
 		.toBeVisible();
 	await screen.rerender({ workspace: { ...workspace, isOwner: false } });
 	expect(content().textContent).not.toContain(m.workspace_audit_workspace_member_suspended());
+});
+
+it('shows platform operators the invitation path without offering tenant entry', async () => {
+	await page.viewport(1440, 900);
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	const screen = await render(Workspace, { user, destinations: [] });
+	await screen.getByRole('button', { name: m.workspace_my() }).click();
+	await expect
+		.element(page.getByRole('menuitem', { name: m.workspace_check_invites() }))
+		.toHaveAttribute('href', '/dashboard');
+	await expect
+		.element(page.getByRole('menuitem', { name: m.nav_workspaceDirectory() }))
+		.toHaveAttribute('href', '/admin/workspaces');
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+	await capture('workspace-operator');
+	await userEvent.keyboard('{Escape}');
+});
+
+it('drops owner commands and content on a failed membership check', async () => {
+	await page.viewport(1440, 900);
+	const { screen } = await roleFixture();
+	await screen.getByRole('button', { name: m.shortcuts_commandPalette() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect.element(dialog.getByText(m.workspace_members(), { exact: true })).toBeVisible();
+	await capture('workspace-commands');
+	vi.mocked(refreshAll).mockClear();
+	get.mockResolvedValueOnce({ response: new Response(null, { status: 404 }) });
+	window.dispatchEvent(new Event('focus'));
+	await expect.element(dialog).not.toBeInTheDocument();
+	expect(document.querySelector('form')).toBeNull();
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+	expect(refreshAll).toHaveBeenCalledOnce();
+});
+
+it('switches the rail and palette from owner to limited membership on the same account', async () => {
+	await page.viewport(1440, 900);
+	const { screen, workspace } = await roleFixture();
+	const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
+	await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
+	await expect.element(members).toHaveAttribute('href', '/t/' + first + '?view=members');
+	await capture('workspace-rail');
+	route.params = { tenantId: second };
+	route.url = new URL('http://localhost/t/' + second + '?view=members');
+	await screen.rerender({
+		workspace: { ...workspace, tenantId: second, membershipId: roleId, isOwner: false },
+		roles: null
+	});
+	await expect.element(members).not.toBeInTheDocument();
+	await expect
+		.element(screen.getByRole('link', { name: m.workspace_overview() }))
+		.toHaveAttribute('aria-current', 'page');
+	await screen.getByRole('button', { name: m.shortcuts_commandPalette() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect.element(dialog.getByText(m.workspace_overview())).toBeVisible();
+	expect(dialog.element().textContent).not.toContain(m.workspace_policy_title());
+	expect(dialog.element().textContent).not.toContain(m.workspace_members());
+	await userEvent.keyboard('{Escape}');
 });

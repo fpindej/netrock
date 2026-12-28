@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { AssistantPersonalKeys, AssistantTrigger } from '#lib/components/assistant';
 	import { refreshAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import {
 		workspacePermissionLabel,
 		WorkspaceMembers,
@@ -41,28 +40,6 @@
 			</p>
 		{/snippet}
 	</PageHeader>
-	{#if workspace.isOwner}
-		<nav
-			class="grid grid-cols-2 gap-1 border-b pb-2 @min-[25rem]:flex @min-[25rem]:flex-wrap"
-			aria-label={m.workspace_singular()}
-		>
-			{#each ['overview', 'members', 'assistant', 'audit'] as view (view)}
-				<Button
-					variant={data.view === view ? 'secondary' : 'ghost'}
-					aria-current={data.view === view ? 'page' : undefined}
-					href={resolve(`t/${workspace.tenantId}${view === 'overview' ? '' : '?view=' + view}`)}
-				>
-					{view === 'members'
-						? m.workspace_members()
-						: view === 'assistant'
-							? m.admin_assistant_title()
-							: view === 'audit'
-								? m.workspace_audit_title()
-								: m.workspace_overview()}
-				</Button>
-			{/each}
-		</nav>
-	{/if}
 	{#if data.view === 'audit' && workspace.isOwner}
 		<WorkspaceAuditLog {workspace} audit={data.audit} filterMember={data.filterMember} />
 	{:else if data.view === 'assistant' && workspace.isOwner}
@@ -116,7 +93,7 @@
 							<dt class="text-muted-foreground">{m.workspace_access_grants()}</dt>
 							<dd class="mt-1 wrap-anywhere">
 								{workspace.permissions.map(workspacePermissionLabel).join(', ') ||
-									m.workspace_access_none()}
+									(workspace.isOwner ? m.workspace_access_none() : m.workspace_no_role())}
 							</dd>
 						</div>
 						<div>

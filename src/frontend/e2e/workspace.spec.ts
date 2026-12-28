@@ -239,8 +239,36 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await openPage(operator, orchard);
 			await members.click();
 			await expect(operator.getByRole('button', { name: 'Invite member' })).toBeVisible();
-			await second.reload();
+			await second.bringToFront();
+			await second.evaluate(() => window.dispatchEvent(new Event('focus')));
 			await expect(second.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
+			await expect(second.getByText('No role permissions.', { exact: false })).toBeVisible();
+			await second.reload();
+			await expect(second.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
+				'aria-current',
+				'page'
+			);
+			const north = recipient.url();
+			await recipient.reload();
+			await recipient.getByRole('link', { name: 'Members', exact: true }).click();
+			await expect(recipient).toHaveURL(north + '?view=members');
+			await recipient.goBack();
+			await expect(recipient).toHaveURL(north);
+			await recipient.goForward();
+			await expect(recipient.getByRole('link', { name: 'Members', exact: true })).toHaveAttribute(
+				'aria-current',
+				'page'
+			);
+			await second.getByRole('button', { name: /Choose a workspace.*Orchard/ }).click();
+			await second.getByRole('menuitem', { name: 'Northwind' }).click();
+			await expect(second.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
+			await second.getByRole('button', { name: /Choose a workspace.*Northwind/ }).click();
+			await second.getByRole('menuitem', { name: 'Orchard' }).click();
+			await expect(second).toHaveURL(orchard);
+			await expect(second.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
+			await expect(recipient).toHaveURL(north + '?view=members');
+			await recipient.getByRole('link', { name: 'Overview', exact: true }).click();
+			await expect(recipient).toHaveURL(north);
 			const otherWorkspace = await operator.goto(recipient.url());
 			expect([403, 404]).toContain(otherWorkspace?.status());
 			await expect(operator.getByText(membershipId)).toHaveCount(0);

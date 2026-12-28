@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { workspaceLinks } from './workspace-nav';
 	import { WorkspacePicker } from '#lib/components/workspaces';
 	import { useAssistant } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
@@ -8,26 +9,30 @@
 	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { resolve } from '$app/paths';
 	import { adminRoutes, getAdminSections, routes, type AdminGroup } from '#lib/config';
-	import { House, Sparkles, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
+	import { House, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { isNavPathActive } from './nav-active';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
-	import type { User as UserType, WorkspaceDestination } from '#lib/types';
+	import type { User as UserType, WorkspaceAccess, WorkspaceDestination } from '#lib/types';
 	type NavPath =
-		| `t/${string}/assistant`
-		| (typeof routes)[keyof typeof routes]
-		| (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
+		(typeof routes)[keyof typeof routes] | (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
 
 	interface Props {
 		user: UserType | null | undefined;
 		destinations?: WorkspaceDestination[] | null;
+		workspace?: WorkspaceAccess;
+		workspaceLabel?: string;
 	}
 
-	let { user, destinations = [] }: Props = $props();
+	let { user, destinations = [], workspace, workspaceLabel }: Props = $props();
 
 	const assistant = useAssistant();
+	let links = $derived(workspaceLinks(workspace, page.url, assistant));
+	let directory = $derived(
+		getAdminSections(user).some((section) => section.pages.includes('workspaces'))
+	);
 	const sidebar = Sidebar.useSidebar();
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
@@ -131,36 +136,63 @@
 		<Sidebar.Trigger class={headerButtonClass} />
 	</Sidebar.Header>
 	<Sidebar.Content>
-		<Sidebar.Group>
+		{#if destinations === null || destinations.length || workspace || directory}
+			<Sidebar.Group>
+				<Sidebar.GroupContent>
+					<Sidebar.Menu class="gap-0.5">
+						<WorkspacePicker
+							{destinations}
+							{directory}
+							{workspaceLabel}
+							selected={workspace?.tenantId}
+						/>
+						{#each links as item (item.path)}
+							<Sidebar.MenuItem>
+								{#if item.panel && assistant}
+									<Sidebar.MenuButton
+										class={itemClass}
+										tooltipContent={item.label()}
+										aria-label={item.label()}
+										aria-haspopup="dialog"
+										aria-expanded={assistant.open}
+										onclick={() => openFromSidebar(() => assistant.show())}
+									>
+										<item.icon aria-hidden="true" /><span>{item.label()}</span>
+									</Sidebar.MenuButton>
+								{:else}
+									<Sidebar.MenuButton
+										class={itemClass}
+										tooltipContent={item.label()}
+										isActive={item.active}
+									>
+										{#snippet child({ props })}
+											<a
+												{...props}
+												href={resolve(item.path)}
+												data-sveltekit-preload-data="false"
+												aria-current={item.active ? 'page' : undefined}
+											>
+												<item.icon aria-hidden="true" /><span>{item.label()}</span>
+											</a>
+										{/snippet}
+									</Sidebar.MenuButton>
+								{/if}
+							</Sidebar.MenuItem>
+						{/each}
+					</Sidebar.Menu>
+				</Sidebar.GroupContent>
+			</Sidebar.Group>
+		{/if}
+		<Sidebar.Group class={links.length ? 'pt-0' : undefined}>
+			{#if links.length}
+				<Sidebar.Separator class="mx-2 mb-2 data-[orientation=horizontal]:w-auto" />
+				<Sidebar.GroupLabel>{m.nav_account()}</Sidebar.GroupLabel>
+			{/if}
 			<Sidebar.GroupContent>
 				<Sidebar.Menu class="gap-0.5">
-					{#if destinations === null || destinations.length}
-						<WorkspacePicker {destinations} selected={page.params.tenantId} />
-					{/if}
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
-					{#if assistant?.available && assistant.tabOpen && page.params.tenantId}
-						{@render navLink({
-							title: m.nav_assistant,
-							path: `t/${page.params.tenantId}/assistant`,
-							icon: Sparkles
-						})}
-					{:else if assistant?.available}
-						<Sidebar.MenuItem>
-							<Sidebar.MenuButton
-								class={itemClass}
-								tooltipContent={m.nav_assistant()}
-								aria-label={m.nav_assistant()}
-								aria-haspopup="dialog"
-								aria-expanded={assistant.open}
-								isActive={assistant.open}
-								onclick={() => openFromSidebar(() => assistant.show())}
-							>
-								<Sparkles aria-hidden="true" /><span>{m.nav_assistant()}</span>
-							</Sidebar.MenuButton>
-						</Sidebar.MenuItem>
-					{/if}
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
