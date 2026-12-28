@@ -438,3 +438,25 @@ it('explains the server restriction on personal credentials', async () => {
 	await expect.element(toggle).toBeDisabled();
 	await expect.element(toggle).toHaveAccessibleDescription(m.admin_assistant_personalLocked());
 });
+
+it('keeps the platform switch available with only workspace billing and exposes no workspace inventory', async () => {
+	const initial = {
+		...config,
+		provider: '',
+		selectedModel: '',
+		hasKey: false,
+		keyProviders: [],
+		workspaceKeysAllowed: true
+	};
+	const get = vi.spyOn(browserClient, 'GET');
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: false, availability: 'TurnedOff', configuration: initial }
+	});
+	await expect
+		.element(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.toBeEnabled();
+	await expect.element(screen.getByText(m.admin_assistant_workspacePolicy())).toBeVisible();
+	await expect.element(screen.getByText(m.admin_assistant_sharedHint())).toBeVisible();
+	expect(get).not.toHaveBeenCalled();
+});

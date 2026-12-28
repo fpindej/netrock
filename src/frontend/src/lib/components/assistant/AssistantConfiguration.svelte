@@ -46,7 +46,12 @@
 			!config.hasKey &&
 			!config.keyProviders?.length
 	);
-	let setup = $derived(firstConnection && !settings.isEnabled && !config.personalKeysEnabled);
+	let setup = $derived(
+		firstConnection &&
+			!settings.isEnabled &&
+			!config.personalKeysEnabled &&
+			!config.workspaceKeysAllowed
+	);
 	let policyLocked = $derived(!config.canEnablePersonalKeys && !config.personalKeysEnabled);
 	let pendingEdits = $derived(
 		!!apiKey ||
@@ -143,7 +148,7 @@
 				{setup
 					? m.admin_assistant_setupHint()
 					: firstConnection
-						? config.personalKeysEnabled
+						? config.personalKeysEnabled || config.workspaceKeysAllowed
 							? m.admin_assistant_sharedHint()
 							: m.admin_assistant_status_notConfigured()
 						: m.admin_assistant_policy({ seconds: config.timeoutSeconds })}
@@ -416,6 +421,11 @@
 					{m.admin_assistant_saveLimits()}
 				</Button>
 			</form>
+			{#if config.workspaceKeysAllowed}
+				<p class="mt-5 border-t pt-5 text-sm text-muted-foreground">
+					{m.admin_assistant_workspacePolicy()}
+				</p>
+			{/if}
 			<div class="mt-5 flex items-start justify-between gap-4 border-t pt-5">
 				<div class="min-w-0 space-y-1.5">
 					<Label for="assistant-personal-keys" class="leading-snug">

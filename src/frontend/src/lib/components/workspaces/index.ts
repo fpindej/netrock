@@ -10,3 +10,4 @@ export { workspacePermissionLabel } from './permission-label';
 export { default as WorkspaceRoleLadder } from './WorkspaceRoleLadder.svelte';
 export { default as WorkspaceOverview } from './WorkspaceOverview.svelte';
 export { default as WorkspaceChooser } from './WorkspaceChooser.svelte';
+export { default as WorkspaceAssistantKeys } from './WorkspaceAssistantKeys.svelte';

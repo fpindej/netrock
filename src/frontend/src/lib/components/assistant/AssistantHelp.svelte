@@ -1,4 +1,12 @@
 <script lang="ts">
+	import {
+		conversationChoice,
+		fundingChoices,
+		platformDefault,
+		sameSelection,
+		type ChatBinding,
+		type Selection
+	} from './assistant-funding';
 	import ModelCostWarning from './ModelCostWarning.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Label } from '#lib/components/ui/label';
@@ -17,7 +25,7 @@
 	import { onDestroy, tick } from 'svelte';
 
 	interface Props {
-		status?: AssistantStatus;
+		status: AssistantStatus;
 		visible?: boolean;
 		usedToday?: number;
 		userLimit?: number;
@@ -61,12 +69,8 @@
 	let sendContext = $state(true);
 	let pending = $state(false);
 	let partial = $state('');
-	interface Selection {
-		provider: string;
-		model: string;
-		personalKeyRevision?: string;
-	}
 	interface Prompt extends Partial<Selection> {
+		previousCredentialRevision?: string;
 		conversationId?: string;
 		question: string;
 		locale: string;
@@ -88,35 +92,45 @@
 	let chosen = $state<Selection>();
 	let keyList = $state<Record<string, string>>({});
 	let loadingKeys = $state(false);
-	let choices = $derived.by(() => {
-		const rows: Selection[] = [];
-		for (const [provider, models] of Object.entries(status?.models ?? {})) {
-			for (const model of models) rows.push({ provider, model });
-		}
-		for (const [provider, models] of Object.entries(status?.personalModels ?? {})) {
-			const personalKeyRevision = Object.hasOwn(keyList, provider) ? keyList[provider] : undefined;
-			if (personalKeyRevision)
-				for (const model of models) rows.push({ provider, model, personalKeyRevision });
-		}
-		return rows;
-	});
+	let keysFailed = $state(false);
+	let opened = $state<ChatBinding>();
+	let uncertain = $state(false);
+	let previousCredentialRevision = $state<string>();
+	let choices = $derived(fundingChoices(status, keyList));
+	let current = $derived(opened && conversationChoice(opened, choices));
+	let replacement = $derived(
+		opened?.credentialRevision &&
+			current &&
+			current.credentialRevision !== opened.credentialRevision
+			? current
+			: undefined
+	);
 	let selection = $derived(
 		chosen ??
-			choices.find(
-				(x) => x.provider === status?.provider && x.model === status.model && !x.personalKeyRevision
-			) ??
-			choices.find((x) => !x.personalKeyRevision)
+			(opened
+				? replacement
+					? undefined
+					: current
+				: loadingKeys || keysFailed
+					? undefined
+					: platformDefault(status, choices))
 	);
-	let modelIndex = $derived(
-		choices.findIndex(
-			(x) =>
-				x.provider === selection?.provider &&
-				x.model === selection.model &&
-				x.personalKeyRevision === selection.personalKeyRevision
-		)
-	);
+	let modelIndex = $derived(choices.findIndex((choice) => sameSelection(choice, selection)));
+
+	function payer(choice: Selection) {
+		switch (choice.fundingSource) {
+			case 'Workspace':
+				return m.assistant_chat_workspace();
+			case 'Personal':
+				return m.assistant_chat_personal();
+			case 'Platform':
+				return m.assistant_chat_platform();
+		}
+	}
+
 	$effect(() => {
-		if (!visible || !Object.keys(status?.personalModels ?? {}).length) {
+		keysFailed = false;
+		if (!visible || !Object.keys(status.personalModels ?? {}).length) {
 			loadingKeys = false;
 			keyList = {};
 			return;
@@ -125,13 +139,16 @@
 		loadingKeys = true;
 		void personalKeys(workspace, abort.signal)
 			.then(({ data }) => {
-				if (!abort.signal.aborted)
-					keyList = Object.fromEntries(
-						(data?.keys ?? []).filter((k) => k.usable).map((k) => [k.provider, k.revision])
-					);
+				if (abort.signal.aborted) return;
+				keysFailed = !data;
+				keyList = Object.fromEntries(
+					(data?.keys ?? []).filter((k) => k.usable).map((k) => [k.provider, k.revision])
+				);
 			})
 			.catch(() => {
-				if (!abort.signal.aborted) keyList = {};
+				if (abort.signal.aborted) return;
+				keysFailed = true;
+				keyList = {};
 			})
 			.finally(() => {
 				if (!abort.signal.aborted) loadingKeys = false;
@@ -139,20 +156,11 @@
 		return () => abort.abort();
 	});
 	function selectChat(chat?: AssistantConversation) {
-		if (chat?.provider && chat.model) {
-			const match = choices.find(
-				(x) =>
-					x.provider === chat.provider &&
-					x.model === chat.model &&
-					!!x.personalKeyRevision === chat.personal
-			);
-			chosen = match ?? {
-				provider: chat.provider,
-				model: chat.model,
-				personalKeyRevision: chat.personal ? 'unavailable' : undefined
-			};
-		} else chosen = undefined;
+		chosen = undefined;
+		previousCredentialRevision = undefined;
 		bound = !!chat?.turnCount;
+		opened = bound ? chat : undefined;
+		uncertain = false;
 		conversationId = chat?.id;
 		history = (chat?.turns ?? []).map((turn) => ({
 			prompt: { question: turn.question, locale: getLocale(), routeLabel: null },
@@ -183,7 +191,9 @@
 		pending && last ? last.routeLabel : sendContext && routeLabel ? routeLabel : null
 	);
 	let busy = $derived(pending || cooldown.active);
-	let canAsk = $derived(trimmed.length > 0 && question.length <= MAX_QUESTION_LENGTH && !busy);
+	let canAsk = $derived(
+		!uncertain && trimmed.length > 0 && question.length <= MAX_QUESTION_LENGTH && !busy
+	);
 	let suggestedQuestions = $derived(
 		suggestions ?? [
 			m.assistant_help_suggestion_twoFactor(),
@@ -204,6 +214,7 @@
 			locale: getLocale(),
 			routeLabel: contextLabel,
 			...selection,
+			...(previousCredentialRevision ? { previousCredentialRevision } : {}),
 			...(conversationId ? { conversationId } : {})
 		}
 	) {
@@ -232,11 +243,28 @@
 				pending = false;
 			}
 		}
-		if (status?.models && modelIndex < 0) {
-			failure = m.assistant_chat_no_model();
+		if (status.membershipId !== workspace.expectedMembershipId || !status.isAvailable) {
+			onDenied?.();
+			return;
+		}
+		if (uncertain) return;
+		if (
+			loadingKeys ||
+			modelIndex < 0 ||
+			!selection ||
+			!sameSelection(selection, prompt) ||
+			prompt.previousCredentialRevision !== previousCredentialRevision
+		) {
+			failure = loadingKeys
+				? m.assistant_keys_loading()
+				: bound
+					? m.assistant_chat_connectionUnavailable()
+					: m.assistant_chat_no_model();
 			last = undefined;
 			return;
 		}
+		// Copy only the selected destination, before any asynchronous delivery checks.
+		const sent = { ...selection };
 		last = prompt;
 		const request = new AbortController();
 		controller = request;
@@ -252,6 +280,8 @@
 			form?.querySelector<HTMLElement>('[data-stop]')?.focus({ preventScroll: true });
 			if (verify && !(await verify())) return;
 			request.signal.throwIfAborted();
+			// A cancelled or lost response might already have committed a replacement. Never replay it blindly.
+			uncertain = !!prompt.previousCredentialRevision;
 			const { data, response, error } = await ask(workspace, prompt, request.signal);
 
 			request.signal.throwIfAborted();
@@ -277,7 +307,10 @@
 
 				if (conversationId) {
 					bound = true;
-					chosen = selection;
+					opened = { ...sent, personal: sent.fundingSource === 'Personal' };
+					chosen = undefined;
+					uncertain = false;
+					previousCredentialRevision = undefined;
 				}
 				history.push({
 					prompt,
@@ -362,7 +395,7 @@
 				</p>{/if}
 		</div>
 		<div class="ms-auto flex">
-			{#if status?.historyEnabled}
+			{#if status.historyEnabled}
 				<Button
 					variant="ghost"
 					size="icon"
@@ -403,7 +436,7 @@
 	{#if conversations}
 		<AssistantConversations {workspace} current={conversationId} {verify} select={selectChat} />
 	{:else}
-		{#if status?.models}
+		{#if status.isAvailable}
 			<div class="flex min-w-0 shrink-0 items-center gap-2">
 				<select
 					aria-label={m.admin_assistant_modelLabel()}
@@ -417,13 +450,11 @@
 					}}
 				>
 					{#if modelIndex < 0}<option value={-1} disabled>
-							{m.assistant_chat_no_model()}
+							{bound ? m.assistant_chat_connectionUnavailable() : m.assistant_chat_no_model()}
 						</option>{/if}
 					{#each choices as choice, i (JSON.stringify(choice))}
 						<option value={i}>
-							{choice.personalKeyRevision
-								? m.assistant_chat_personal()
-								: m.assistant_chat_platform()} · {choice.provider} / {choice.model}
+							{payer(choice)} · {choice.provider} / {choice.model}
 						</option>
 					{/each}
 				</select>
@@ -434,6 +465,43 @@
 					})}
 				</span>
 			</div>
+			{#if keysFailed}<p role="status" class="text-sm text-muted-foreground">
+					{m.assistant_keys_loadError()}
+				</p>{/if}
+			{#if uncertain && !pending}
+				<p role="alert" class="text-sm">{m.assistant_chat_reopen()}</p>
+				<Button
+					variant="outline"
+					class="min-h-11 self-start"
+					onclick={() => (conversations = true)}
+				>
+					{m.assistant_chat_history()}
+				</Button>
+			{:else if replacement && (!chosen || !sameSelection(replacement, chosen))}
+				<div class="flex flex-wrap items-center gap-x-2 text-sm" role="status">
+					<p class="min-w-0 flex-1 basis-44 [overflow-wrap:anywhere]">
+						{m.assistant_chat_changed({
+							payer: payer(replacement),
+							provider: replacement.provider,
+							model: replacement.model
+						})}
+					</p>
+					<Button
+						variant="outline"
+						class="min-h-11 rounded-xl"
+						disabled={busy || loadingKeys}
+						onclick={() => {
+							if (!opened?.credentialRevision) return;
+							last = undefined;
+							previousCredentialRevision = opened.credentialRevision;
+							chosen = replacement;
+							failure = null;
+						}}
+					>
+						{m.assistant_chat_accept()}
+					</Button>
+				</div>
+			{/if}
 			{#if sharedLimitReached ?? status.sharedLimitReached}
 				<p class="text-sm text-muted-foreground" role="status">{m.assistant_shared_limit()}</p>
 			{/if}
@@ -494,10 +562,10 @@
 								<CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 								<span class="min-w-0 [overflow-wrap:anywhere]">{failure}</span>
 							</p>
-						{:else if cancelled}
+						{:else if cancelled && !uncertain}
 							<p class="text-sm text-muted-foreground">{m.assistant_help_cancelled()}</p>
 						{/if}
-						{#if !pending && last.question === trimmed && (sendContext || !last.routeLabel)}
+						{#if !pending && !uncertain && last.question === trimmed && (sendContext || !last.routeLabel)}
 							<Button
 								variant="outline"
 								class="min-h-11 rounded-full"

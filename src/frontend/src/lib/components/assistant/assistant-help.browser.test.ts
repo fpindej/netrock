@@ -5,6 +5,28 @@ import { browserClient } from '#lib/api';
 import { workspace } from './test-fixtures/workspace';
 import { AssistantHelp } from '#lib/components/assistant';
 
+const platform = {
+	provider: 'Gateway',
+	model: 'Atlas',
+	fundingSource: 'Platform',
+	credentialRevision: '00000000-0000-0000-0000-000000000001'
+};
+const status = {
+	membershipId: workspace.expectedMembershipId,
+	isAvailable: true,
+	provider: platform.provider,
+	model: platform.model,
+	platformKeyRevisions: {
+		Gateway: platform.credentialRevision,
+		OpenAI: platform.credentialRevision
+	},
+	models: { Gateway: ['Atlas'] },
+	usedToday: 0,
+	sharedLimitReached: false,
+	userLimit: 20,
+	historyEnabled: false
+};
+
 type PostResult = Awaited<ReturnType<typeof browserClient.POST>>;
 
 /** The parts of the openapi-fetch request options these tests inspect. */
@@ -52,6 +74,7 @@ describe('AssistantHelp', () => {
 		post.mockResolvedValue(answered('Open Settings.'));
 		const screen = await render(AssistantHelp, {
 			workspace,
+			status,
 			routeLabel: 'Workspace',
 			workspaceLabel: 'North Studio'
 		});
@@ -64,6 +87,7 @@ describe('AssistantHelp', () => {
 		expect(path).toBe('/api/v1/t/{tenantId}/assistant/help');
 		expect(init).toMatchObject({ params: { path: { tenantId: workspace.tenantId } } });
 		expect(init?.body).toEqual({
+			...platform,
 			expectedMembershipId: workspace.expectedMembershipId,
 			question: 'How do I enable 2FA?',
 			locale: 'en',
@@ -75,6 +99,7 @@ describe('AssistantHelp', () => {
 		post.mockResolvedValue(answered('ok'));
 		const screen = await render(AssistantHelp, {
 			workspace,
+			status,
 			routeLabel: 'Workspace',
 			workspaceLabel: 'North Studio'
 		});
@@ -87,6 +112,7 @@ describe('AssistantHelp', () => {
 
 		await expect.element(screen.getByText('ok', { exact: true })).toBeInTheDocument();
 		expect(postCall(post, 0).init?.body).toEqual({
+			...platform,
 			expectedMembershipId: workspace.expectedMembershipId,
 			question: 'Question',
 			locale: 'en',
@@ -96,7 +122,7 @@ describe('AssistantHelp', () => {
 
 	it('renders the answer as text with model attribution', async () => {
 		post.mockResolvedValue(answered('<img src=x onerror=alert(1)> **bold**', 'claude-opus-5-6'));
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 
 		await ask(screen, 'Question');
 
@@ -112,7 +138,7 @@ describe('AssistantHelp', () => {
 		const stream = new TransformStream<Uint8Array>();
 		const writer = stream.writable.getWriter();
 		post.mockResolvedValue(streaming(new Response(stream.readable)));
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 		await ask(screen, 'Question');
 		expect(postCall(post, 0).init).toMatchObject({
 			headers: { Accept: 'application/x-ndjson' },
@@ -133,7 +159,7 @@ describe('AssistantHelp', () => {
 		const stream = new TransformStream<Uint8Array>();
 		const writer = stream.writable.getWriter();
 		post.mockResolvedValue(streaming(new Response(stream.readable)));
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 		await ask(screen, 'Question');
 		await writer.write(new TextEncoder().encode('{"delta":"Partial"}\n'));
 		await expect.element(screen.getByText('Partial')).toBeInTheDocument();
@@ -146,7 +172,7 @@ describe('AssistantHelp', () => {
 		'discards an incomplete or failed stream %s',
 		async (end) => {
 			post.mockResolvedValue(streaming(new Response('{"delta":"Partial"}\n' + end)));
-			const screen = await render(AssistantHelp, { workspace });
+			const screen = await render(AssistantHelp, { status, workspace });
 			await ask(screen, 'Question');
 			await expect.element(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
 			await expect.element(screen.getByText('Partial')).not.toBeInTheDocument();
@@ -158,7 +184,7 @@ describe('AssistantHelp', () => {
 		post.mockResolvedValue(
 			streaming(new Response('{"delta":"Partial"}\n{"code":"assistant_not_available"}\n'))
 		);
-		const screen = await render(AssistantHelp, { workspace, onDenied });
+		const screen = await render(AssistantHelp, { status, workspace, onDenied });
 		await ask(screen, 'Question');
 		await vi.waitFor(() => expect(onDenied).toHaveBeenCalledOnce());
 		await expect.element(screen.getByText('Partial')).not.toBeInTheDocument();
@@ -166,7 +192,7 @@ describe('AssistantHelp', () => {
 
 	it('explains a provider failure by its code', async () => {
 		post.mockResolvedValue(failed(424, 'assistant_provider_timeout'));
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 
 		await ask(screen, 'Question');
 
@@ -182,7 +208,7 @@ describe('AssistantHelp', () => {
 				signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
 			});
 		});
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 
 		await ask(screen, 'Question');
 		await screen.getByRole('button', { name: 'Cancel' }).click();
@@ -195,12 +221,13 @@ describe('AssistantHelp', () => {
 
 	it('asks a suggested question with one click', async () => {
 		post.mockResolvedValue(answered('Open Settings.'));
-		const screen = await render(AssistantHelp, { workspace, routeLabel: 'Workspace' });
+		const screen = await render(AssistantHelp, { status, workspace, routeLabel: 'Workspace' });
 
 		await screen.getByRole('button', { name: 'How do I change my password?' }).click();
 
 		await expect.element(screen.getByText('Open Settings.')).toBeInTheDocument();
 		expect(postCall(post, 0).init?.body).toEqual({
+			...platform,
 			expectedMembershipId: workspace.expectedMembershipId,
 			question: 'How do I change my password?',
 			locale: 'en',
@@ -210,7 +237,7 @@ describe('AssistantHelp', () => {
 
 	it('sends with Enter and keeps Shift+Enter for a new line', async () => {
 		post.mockResolvedValue(answered('ok'));
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 		const input = screen.getByLabelText('Your question');
 
 		await input.fill('First line');
@@ -224,13 +251,13 @@ describe('AssistantHelp', () => {
 
 	it('shows a close button only when the host can close it', async () => {
 		const onClose = vi.fn();
-		const closable = await render(AssistantHelp, { workspace, onClose });
+		const closable = await render(AssistantHelp, { status, workspace, onClose });
 
 		await closable.getByRole('button', { name: 'Close assistant' }).click();
 		expect(onClose).toHaveBeenCalledOnce();
 		closable.unmount();
 
-		const inline = await render(AssistantHelp, { workspace });
+		const inline = await render(AssistantHelp, { status, workspace });
 		await expect.element(inline.getByRole('heading', { name: 'Assistant' })).toBeInTheDocument();
 		await expect
 			.element(inline.getByRole('button', { name: 'Close assistant' }))
@@ -238,7 +265,7 @@ describe('AssistantHelp', () => {
 	});
 
 	it('keeps Ask disabled until there is a question', async () => {
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 
 		await expect.element(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
 		await screen.getByLabelText('Your question').fill('   ');
@@ -250,12 +277,13 @@ describe('AssistantHelp', () => {
 			.mockResolvedValueOnce(failed(424, 'assistant_provider_timeout'))
 			.mockResolvedValueOnce(answered('First answer'))
 			.mockResolvedValueOnce(answered('Second answer'));
-		const screen = await render(AssistantHelp, { workspace, routeLabel: 'Workspace' });
+		const screen = await render(AssistantHelp, { status, workspace, routeLabel: 'Workspace' });
 		await ask(screen, 'First');
 		await screen.rerender({ routeLabel: 'Pracovní prostor' });
 		await screen.getByRole('button', { name: 'Try again' }).click();
 		await expect.element(screen.getByText('First answer')).toBeInTheDocument();
 		expect(postCall(post, 1).init?.body).toEqual({
+			...platform,
 			expectedMembershipId: workspace.expectedMembershipId,
 			question: 'First',
 			locale: 'en',
@@ -263,6 +291,7 @@ describe('AssistantHelp', () => {
 		});
 		await ask(screen, 'Second');
 		expect(postCall(post, 2).init?.body).toEqual({
+			...platform,
 			expectedMembershipId: workspace.expectedMembershipId,
 			question: 'Second',
 			locale: 'en',
@@ -275,7 +304,7 @@ describe('AssistantHelp', () => {
 	it('ignores a late answer after cancellation', async () => {
 		const late = Promise.withResolvers<PostResult>();
 		post.mockReturnValueOnce(late.promise);
-		const screen = await render(AssistantHelp, { workspace });
+		const screen = await render(AssistantHelp, { status, workspace });
 		await ask(screen, 'Question');
 		await screen.getByRole('button', { name: 'Cancel' }).click();
 		late.resolve(answered('Late answer'));
@@ -289,6 +318,10 @@ describe('AssistantHelp', () => {
 		const screen = await render(AssistantHelp, {
 			workspace,
 			status: {
+				platformKeyRevisions: {
+					Gateway: platform.credentialRevision,
+					OpenAI: platform.credentialRevision
+				},
 				membershipId: workspace.expectedMembershipId,
 				isAvailable: true,
 				provider: 'OpenAI',

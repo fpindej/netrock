@@ -5,3 +5,4 @@ export { useAssistant } from './context';
 export { default as AssistantSwitchCard } from './AssistantSwitchCard.svelte';
 export { default as AssistantConfiguration } from './AssistantConfiguration.svelte';
 export { default as AssistantPersonalKeys } from './AssistantPersonalKeys.svelte';
+export { default as ModelCostWarning } from './ModelCostWarning.svelte';

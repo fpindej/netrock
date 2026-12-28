@@ -7,6 +7,11 @@ export function assistantPolicy(status?: AssistantStatus) {
 		status?.membershipId,
 		status?.historyEnabled,
 		status?.models,
+		status?.platformKeyRevisions,
+		status?.workspaceModels,
+		status?.workspaceKeyRevisions,
+		status?.premiumModels,
+		status?.restrictedModels,
 		status?.personalModels
 	]);
 }
