@@ -137,7 +137,7 @@ Also included: `CLAUDE.md` and `FILEMAP.md` as context files, path-scoped conven
 |---|---|
 | Getting started | [Quick Start](#quick-start) · [Development](docs/development.md) · [Troubleshooting](docs/troubleshooting.md) |
 | Building | [Adding a Feature](docs/development.md#adding-a-feature) · [Architecture](docs/architecture.md) · [Features](docs/features.md) · [Security](docs/security.md) · [Multitenancy](docs/multitenancy.md) |
-| Shipping | [Before You Ship](docs/before-you-ship.md) |
+| Shipping | [Before You Ship](docs/before-you-ship.md) · [Upgrading an Initialized App](docs/upgrades.md) |
 | Reference | [`CLAUDE.md`](CLAUDE.md) · [`FILEMAP.md`](FILEMAP.md) · [`.claude/README.md`](.claude/README.md) · [Backend rules](.claude/rules/backend.md) · [Frontend rules](.claude/rules/frontend.md) · [Infra rules](.claude/rules/infra.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) |
 
 ## Contributing and Support

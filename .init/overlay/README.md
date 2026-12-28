@@ -67,6 +67,7 @@ Open **Platform → Assistant settings** to choose a model, save a provider key 
 | [Deployment gates](docs/security-assurance.md) | Evidence to collect before admitting customers |
 | [docs/security.md](docs/security.md) | Authentication, authorization, PII handling |
 | [docs/before-you-ship.md](docs/before-you-ship.md) | Checklist before any deployment |
+| [docs/upgrades.md](docs/upgrades.md) | Adopting later NETrock fixes without losing customizations |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common problems and fixes |
 | [CLAUDE.md](CLAUDE.md) | Conventions (also used by Claude Code) |
 | [FILEMAP.md](FILEMAP.md) | Which files to update together |
