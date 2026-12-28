@@ -14,4 +14,7 @@ internal sealed class WorkspaceRoleAssignment
 
     /// <summary>Role within the same workspace.</summary>
     public required Guid RoleId { get; init; }
+
+    /// <summary>Account incident acknowledged when assigned. Later incidents invalidate delegation only.</summary>
+    public Guid? DelegationApprovedAfterLockId { get; init; }
 }

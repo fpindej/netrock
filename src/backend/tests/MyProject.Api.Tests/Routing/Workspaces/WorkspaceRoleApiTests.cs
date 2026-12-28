@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Tenancy.Audit;
@@ -11,6 +13,8 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 /// <summary>Owner role administration through signed requests to the restricted database.</summary>
 public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : IClassFixture<WorkspaceAdmissionFactory>
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
     [PostgresFact]
     public async Task LocalReader_CanInspectButCannotGrant_AndLosesReadAccessOnRevocation()
     {
@@ -20,7 +24,7 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", user.Token);
         var path = $"/api/v1/t/{workspace.TenantId}/roles";
-        var list = (await client.GetFromJsonAsync<WorkspaceRolesResponse>(path))!;
+        var list = (await client.GetFromJsonAsync<WorkspaceRolesResponse>(path, Json))!;
         Assert.False(list.CanManage);
         Assert.Empty(list.GrantablePermissions);
         Assert.Equal(workspace.RoleId, Assert.Single(list.Roles).Id);
@@ -73,7 +77,7 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
 
         using var list = await client.GetAsync(path);
         Assert.True(list.Headers.CacheControl?.NoStore);
-        var inventory = (await list.Content.ReadFromJsonAsync<WorkspaceRolesResponse>())!;
+        var inventory = (await list.Content.ReadFromJsonAsync<WorkspaceRolesResponse>(Json))!;
         Assert.True(inventory.CanManage);
         Assert.Equal(membership, inventory.MembershipId);
         Assert.Equal(2, inventory.Roles.Count);

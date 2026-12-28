@@ -26,4 +26,7 @@ internal sealed class WorkspaceMembership
 
     /// <summary>Whether workspace access is suspended without removing membership.</summary>
     public bool IsSuspended { get; set; }
+
+    /// <summary>True only for a current suspension imposed under delegated authority.</summary>
+    public bool SuspendedByDelegate { get; set; }
 }

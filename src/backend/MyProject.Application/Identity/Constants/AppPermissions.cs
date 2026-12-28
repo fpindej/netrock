@@ -170,6 +170,14 @@ public static class AppPermissions
         public const string Actions = "assistant.actions";
     }
 
+    /// <summary>Administration delegated locally by a workspace owner.</summary>
+    [PermissionScope(RoleScope.Tenant)]
+    public static class WorkspaceMembers
+    {
+        /// <summary>Manage assignments and access below the level of the granting role.</summary>
+        public const string Manage = "workspace.members.manage";
+    }
+
     /// <summary>Platform provisioning and recovery, independent of workspace membership.</summary>
     [PermissionScope(RoleScope.Platform)]
     public static class Workspaces

@@ -630,7 +630,9 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
         {
             await using var db = Admin(database);
             var now = _clock.GetUtcNow().UtcDateTime;
-            db.AddRange(new ApplicationUser { Id = _user, UserName = "member", EmailConfirmed = true, SecurityStamp = "stamp" },
+            var owner = Guid.NewGuid();
+            db.AddRange(new ApplicationUser { Id = owner, UserName = "owner", EmailConfirmed = true, SecurityStamp = "stamp" },
+                new ApplicationUser { Id = _user, UserName = "member", EmailConfirmed = true, SecurityStamp = "stamp" },
                 new UserSession { Id = _session, UserId = _user, CreatedAt = now, ExpiresAt = now.AddHours(1), IsPersistent = false },
                 new AssistantSetting
                 {
@@ -642,7 +644,8 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
                 },
                 new WorkspaceInstallation { DefaultWorkspaceId = _tenant, Multiple = true },
                 new Workspace { Id = _tenant, Name = "Team", Status = WorkspaceStatus.Active },
-                new WorkspaceMembership { TenantId = _tenant, Id = _member, UserId = _user, IsOwner = true },
+                new WorkspaceMembership { TenantId = _tenant, Id = Guid.NewGuid(), UserId = owner, IsOwner = true },
+                new WorkspaceMembership { TenantId = _tenant, Id = _member, UserId = _user },
                 new WorkspaceRole { TenantId = _tenant, Id = _role, Rank = 5, Name = "Staff", NormalizedName = "STAFF" },
                 new WorkspaceRoleAssignment { TenantId = _tenant, RoleId = _role, MembershipId = _member });
             foreach (var permission in (grants ?? []).Prepend(AppPermissions.Assistant.Use))

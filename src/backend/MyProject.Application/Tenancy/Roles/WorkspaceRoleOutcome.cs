@@ -31,5 +31,11 @@ public enum WorkspaceRoleOutcome
     Assigned,
 
     /// <summary>The name is unusable, or a grant is unknown, not available to workspace roles or repeated.</summary>
-    Invalid
+    Invalid,
+
+    /// <summary>A raise needs verified holders.</summary>
+    HoldersNotVerified,
+
+    /// <summary>The selected gap cannot accommodate another level.</summary>
+    NoRoom
 }

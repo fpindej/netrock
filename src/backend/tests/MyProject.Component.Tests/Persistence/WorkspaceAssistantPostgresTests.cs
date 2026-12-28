@@ -319,7 +319,9 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         {
             await using var db = Admin(database);
             var now = _clock.GetUtcNow().UtcDateTime;
-            db.AddRange(new ApplicationUser { Id = _user, UserName = "member", EmailConfirmed = true, SecurityStamp = "stamp" },
+            var owner = Guid.NewGuid();
+            db.AddRange(new ApplicationUser { Id = owner, UserName = "owner", EmailConfirmed = true, SecurityStamp = "stamp" },
+                new ApplicationUser { Id = _user, UserName = "member", EmailConfirmed = true, SecurityStamp = "stamp" },
                 new UserSession { Id = _session, UserId = _user, CreatedAt = now, ExpiresAt = now.AddHours(1), IsPersistent = false },
                 new AssistantSetting { Id = AssistantSetting.SingletonId, IsEnabled = true, Revision = Guid.NewGuid(), ConnectionRevision = Guid.NewGuid(), UpdatedAt = now },
                 new AssistantPersonalKey
@@ -356,7 +358,8 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
             foreach (var id in new[] { _a, _b })
             {
                 db.AddRange(new Workspace { Id = id, Name = "Team", Status = WorkspaceStatus.Active },
-                    new WorkspaceMembership { TenantId = id, Id = _member, UserId = _user, IsOwner = true },
+                    new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = owner, IsOwner = true },
+                new WorkspaceMembership { TenantId = id, Id = _member, UserId = _user },
                     new WorkspaceRole { TenantId = id, Id = _role, Rank = 5, Name = "Staff", NormalizedName = "STAFF" },
                     new WorkspaceRoleAssignment { TenantId = id, RoleId = _role, MembershipId = _member },
                     new WorkspaceRolePermission { TenantId = id, RoleId = _role, Permission = AppPermissions.Assistant.Use });

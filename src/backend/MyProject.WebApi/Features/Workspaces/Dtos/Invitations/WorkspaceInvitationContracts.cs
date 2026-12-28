@@ -5,7 +5,7 @@ namespace MyProject.WebApi.Features.Workspaces.Dtos.Invitations;
 /// <summary>Invite a verified account by email. A null role creates an ordinary membership with no grants.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record InviteWorkspaceMemberRequest([property: JsonRequired] Guid ExpectedMembershipId, string Email,
-    [property: JsonRequired] Guid? RoleId);
+    [property: JsonRequired] Guid? RoleId, string? RoleRevision = null);
 
 /// <summary>Withdraw one exact invitation as the reviewing owner.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

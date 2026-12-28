@@ -19,7 +19,7 @@ internal sealed class WorkspaceAuthority(Guid tenantId, string name, Guid userId
     /// <summary>The current membership, distinct from any earlier membership.</summary>
     public Guid MembershipId { get; } = membershipId;
 
-    /// <summary>Ownership is a governance decision and never synthesizes permissions.</summary>
+    /// <summary>An approved owner governs this workspace and receives its full local permission catalog.</summary>
     public bool IsOwner { get; } = isOwner;
 
     /// <summary>Whether this installation permits additional workspaces. Read with the membership.</summary>
@@ -28,13 +28,22 @@ internal sealed class WorkspaceAuthority(Guid tenantId, string name, Guid userId
     /// <summary>Highest assigned workspace rank, or zero without roles.</summary>
     public int Rank { get; } = rank;
 
+    /// <summary>Highest role explicitly granting member administration to a verified account.</summary>
+    internal int DelegationRank { get; init; }
+
+    /// <summary>Only these assignments may supply grants for a delegation decision.</summary>
+    internal FrozenSet<Guid> DelegatingRoleIds { get; init; } = FrozenSet<Guid>.Empty;
+
+    /// <summary>Owners govern directly. Level zero never outranks another membership.</summary>
+    internal bool CanManageMembers => IsOwner || DelegationRank > 0;
+
     /// <summary>Roles assigned to this membership in this workspace.</summary>
     public IReadOnlySet<Guid> RoleIds { get; } = roleIds;
 
     /// <summary>Projects the current member's display context without internal ranks or assignments.</summary>
     /// <returns>Detached workspace data for the caller's UI.</returns>
     public WorkspaceAccess ToAccess() =>
-        new(TenantId, name, MembershipId, IsOwner, permissions.Order(StringComparer.Ordinal).ToArray());
+        new(TenantId, name, MembershipId, IsOwner, permissions.Order(StringComparer.Ordinal).ToArray(), CanManageMembers);
 
     /// <summary>Checks an exact grant for the requesting account and membership in the target workspace.</summary>
     /// <param name="workspaceId">Workspace targeted by the operation.</param>

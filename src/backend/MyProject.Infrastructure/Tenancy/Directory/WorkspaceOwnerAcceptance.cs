@@ -194,7 +194,7 @@ internal static class WorkspaceOwnerAcceptance
                 await db.Database.ExecuteSqlAsync($"""
                     WITH replaced AS (
                         UPDATE auth."WorkspaceMemberships"
-                        SET "Owner" = false, "OwnerApprovedAfterLockId" = NULL, "Suspended" = true
+                        SET "Owner" = false, "OwnerApprovedAfterLockId" = NULL, "Suspended" = true, "SuspendedByDelegate" = false
                         WHERE "TenantId" = {tenantId} AND "Owner" AND "Id" <> {membershipId}
                         RETURNING "Id"
                     )

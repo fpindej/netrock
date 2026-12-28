@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy.Members;
 using MyProject.Application.Tenancy;
 using MyProject.Application.Tenancy.Roles;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -43,14 +45,131 @@ internal sealed class WorkspaceRoleService(
         return await db.ReadWorkspaceSnapshotAsync(tenantId, session, timeProvider, async (authority, ct) =>
         {
             var decision = Decide(authority, tenantId, session.UserId, expectedMembershipId, readOnly);
-            if (decision != WorkspaceRoleOutcome.Success)
+            if (decision != WorkspaceRoleOutcome.Success || authority is null)
             {
                 return new WorkspaceRoleList(decision, [], []);
             }
 
             var roles = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
-            return new WorkspaceRoleList(WorkspaceRoleOutcome.Success, roles, readOnly ? [] : Grantable);
+            var revision = WorkspaceRoleReader.Revision(tenantId, roles);
+            var delegation = new WorkspaceDelegation(authority, roles);
+            var inventory = roles.Select(role => role with { AssignmentLock = delegation.RoleLock(role) }).ToArray();
+            return new WorkspaceRoleList(WorkspaceRoleOutcome.Success, inventory, readOnly ? [] : Grantable, revision);
         }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkspaceRolePlaces> PlacementsAsync(Guid tenantId, Guid expectedMembershipId, Guid roleId,
+        CancellationToken cancellationToken = default)
+    {
+        var admitted = Admit(tenantId, expectedMembershipId, out var session, out _);
+        if (admitted != WorkspaceRoleOutcome.Success || session is null)
+        {
+            return new WorkspaceRolePlaces(admitted, "", []);
+        }
+        return await db.ReadWorkspaceSnapshotAsync(tenantId, session, timeProvider, async (authority, ct) =>
+        {
+            var decision = Decide(authority, tenantId, session.UserId, expectedMembershipId, readOnly: false);
+            if (decision != WorkspaceRoleOutcome.Success)
+            {
+                return new WorkspaceRolePlaces(decision, "", []);
+            }
+
+            var roles = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
+            if (!roles.Any(r => r.Id == roleId))
+            {
+                return new WorkspaceRolePlaces(WorkspaceRoleOutcome.NotFound, "", []);
+            }
+
+            var context = await PlacementContextAsync(tenantId, roles, ct);
+            var options = RolePlacementCalculator.ListOptions(context, roleId).Select(candidate =>
+            {
+                var reason = RolePlacementCalculator.ToLockReason(candidate.Outcome, holdsRolesManage: true);
+                return new RolePlacementOptionOutput(candidate.Anchor?.Id, candidate.Anchor?.Name, candidate.Placement,
+                    reason is null, reason, candidate.Outcome.IsCurrent, candidate.Outcome.Shifts.Count);
+            }).ToArray();
+            return new WorkspaceRolePlaces(WorkspaceRoleOutcome.Success, WorkspaceRoleReader.Revision(tenantId, roles), options);
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<WorkspaceRoleOutcome> PositionAsync(Guid tenantId, Guid expectedMembershipId, Guid roleId,
+        string expectedRevision, Guid? anchorRoleId, RolePlacement placement, CancellationToken cancellationToken = default) =>
+        WriteAsync(tenantId, expectedMembershipId, roleId, async (audit, ct) =>
+        {
+            if (!Enum.IsDefined(placement) || anchorRoleId == roleId || anchorRoleId == Guid.Empty
+                || (placement == RolePlacement.NoAuthority && anchorRoleId is not null)
+                || expectedRevision is not { Length: 64 })
+            {
+                return WorkspaceRoleOutcome.Invalid;
+            }
+            var roles = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
+            var moved = roles.SingleOrDefault(r => r.Id == roleId);
+            if (moved is null || (anchorRoleId is { } anchor && !roles.Any(r => r.Id == anchor)))
+            {
+                return WorkspaceRoleOutcome.NotFound;
+            }
+            if (WorkspaceRoleReader.Revision(tenantId, roles) != expectedRevision)
+            {
+                return WorkspaceRoleOutcome.Stale;
+            }
+
+            var context = await PlacementContextAsync(tenantId, roles, ct);
+            var result = RolePlacementCalculator.Evaluate(context, roleId, anchorRoleId, placement);
+            if (result.Failure is { } failure)
+            {
+                return failure switch
+                {
+                    RolePlacementFailure.HoldersNotVerified => WorkspaceRoleOutcome.HoldersNotVerified,
+                    RolePlacementFailure.NoRoom or RolePlacementFailure.TargetOutOfRange => WorkspaceRoleOutcome.NoRoom,
+                    _ => WorkspaceRoleOutcome.Invalid
+                };
+            }
+            if (result.IsCurrent)
+            {
+                return null;
+            }
+
+            if (!RolePlacementCalculator.PreservesOrder(context.Roles, roleId, result.Shifts, RoleScope.Tenant))
+            {
+                throw new InvalidOperationException("A workspace move would reorder other roles.");
+            }
+            var changes = result.Shifts.Append(new RoleRankShift(roleId, moved.Rank, result.Rank)).ToArray();
+            var ids = changes.Select(c => c.RoleId).ToArray();
+            var ranks = changes.Select(c => c.Rank).ToArray();
+            var changed = await db.Database.ExecuteSqlAsync($"""
+                UPDATE auth."WorkspaceRoles" r SET "Rank" = p.rank
+                FROM unnest({ids}::uuid[], {ranks}::integer[]) AS p(id, rank)
+                WHERE r."TenantId" = {tenantId} AND r."Id" = p.id
+                """, ct);
+            if (changed != changes.Length)
+            {
+                throw new InvalidOperationException("The entire workspace level change must be saved.");
+            }
+            await audit("workspace_role.repositioned", ct);
+            foreach (var shift in result.Shifts)
+            {
+                await db.AppendWorkspaceAuditAsync(tenantId, Guid.NewGuid(), expectedMembershipId,
+                    "workspace_role.repositioned", timeProvider.GetUtcNow().UtcDateTime, ct, shift.RoleId);
+            }
+            return null;
+        }, cancellationToken);
+
+    private async Task<RolePlacementContext> PlacementContextAsync(Guid tenantId, List<WorkspaceRoleView> roles,
+        CancellationToken ct)
+    {
+        var unverified = await (from a in db.Set<WorkspaceRoleAssignment>()
+                                join m in db.Set<WorkspaceMembership>()
+                                    on new { a.TenantId, a.MembershipId } equals new { m.TenantId, MembershipId = m.Id }
+                                where a.TenantId == tenantId
+                                    && !db.Users.Any(u => u.Id == m.UserId && u.EmailConfirmed && u.InvitedAt == null)
+                                select a.RoleId).Distinct().ToHashSetAsync(ct);
+        await WorkspaceRoleReader.RequireCompleteCatalogAsync(db, ct);
+        var ladder = roles.Select(r => new RolePlacementRole(r.Id, r.Name, r.Rank, RoleScope.Tenant,
+            false, null, unverified.Contains(r.Id))).ToArray();
+        // Give imported ranks the same room as new ones, independent of any platform ceiling.
+        var ceiling = (int)Math.Min(int.MaxValue, (long)roles.Max(r => r.Rank) + 1024);
+        return new RolePlacementContext(ladder, ceiling, ceiling, Scope: RoleScope.Tenant);
     }
 
     /// <inheritdoc />
@@ -158,6 +277,15 @@ internal sealed class WorkspaceRoleService(
             if (!Matches(current, expected))
             {
                 return WorkspaceRoleOutcome.Stale;
+            }
+
+            if (grants.Contains(AppPermissions.WorkspaceMembers.Manage))
+            {
+                var catalog = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
+                if (expected.Rank is null || expected.Revision != WorkspaceRoleReader.Revision(tenantId, catalog))
+                {
+                    return WorkspaceRoleOutcome.Stale;
+                }
             }
 
             // Keep requested grants in place and remove obsolete or inert rows.
@@ -291,6 +419,7 @@ internal sealed class WorkspaceRoleService(
         // management controls, even if promoted while loading the page.
         var allowed = readOnly
             ? authority.HasPermission(tenantId, userId, expectedMembershipId, AppPermissions.Roles.View)
+                || (!authority.IsOwner && authority.CanManageMembers && authority.MembershipId == expectedMembershipId)
             : authority.IsOwner && authority.MembershipId == expectedMembershipId;
         return allowed ? WorkspaceRoleOutcome.Success : WorkspaceRoleOutcome.Forbidden;
     }
@@ -355,6 +484,7 @@ internal sealed class WorkspaceRoleService(
 
     private static bool Matches(WorkspaceRoleView current, WorkspaceRoleState expected) =>
         string.Equals(current.Name, expected.Name, StringComparison.Ordinal)
+        && (expected.Rank is null || current.Rank == expected.Rank)
         && SameGrants(current.Permissions, expected.Permissions);
 
     private static bool SameGrants(IReadOnlyList<string> current, IReadOnlyList<string> other) =>

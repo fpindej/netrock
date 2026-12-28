@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Application.Tenancy.Members;
 using MyProject.Component.Tests.Fixtures;
@@ -13,6 +14,7 @@ using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Tenancy.Members;
+using MyProject.Infrastructure.Tenancy.Roles;
 using Npgsql;
 
 namespace MyProject.Component.Tests.Persistence;
@@ -810,6 +812,39 @@ public sealed class WorkspaceMembersPostgresTests
         Assert.Equal(WorkspaceMemberOutcome.Success,
             await Members(db).SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_support]));
         Assert.Equal(0, await db.Set<WorkspaceRoleAssignment>().CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task Delegate_LosesDelegationWhileWaiting_CannotRestoreSuspendedMember()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await admin.Set<WorkspaceMembership>().Where(m => m.TenantId == _a && m.Id == _idleMembership)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.SuspendedByDelegate, true));
+        admin.Add(new WorkspaceRolePermission { TenantId = _a, RoleId = _held, Permission = AppPermissions.WorkspaceMembers.Manage });
+        await admin.SaveChangesAsync();
+        await using var db = Runtime(database);
+        var http = new DefaultHttpContext();
+        http.Features.Set(new ValidatedSession(_member, _memberSession, HashHelper.Sha256(MemberStamp)));
+        var admission = new WorkspaceAdmission();
+        admission.Bind(Assert.IsType<WorkspaceAuthority>(await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a))));
+        var accessor = new HttpContextAccessor { HttpContext = http };
+        var service = new WorkspaceMemberService(db, _clock, admission, accessor);
+        var catalog = await new WorkspaceRoleService(db, _clock, admission, accessor).ListAsync(_a, _memberMembership);
+        var state = IdleState with { RoleRevision = catalog.Revision };
+        Assert.True((await service.ListAsync(_a, _memberMembership, 1, 10)).Members.Single(m => m.MembershipId == _idleMembership).CanManage);
+
+        await using var blocker = await Blocker.BeginAsync(database);
+        await blocker.ExecuteAsync($"""
+            SELECT 1 FROM auth."Workspaces" WHERE "Id" = '{_a}' FOR UPDATE;
+            DELETE FROM auth."WorkspaceRolePermissions" WHERE "TenantId" = '{_a}' AND "RoleId" = '{_held}'
+            """);
+        var restore = service.ResumeAsync(_a, _memberMembership, _idleMembership, state);
+        await WaitForWaitersAsync(database, 1);
+        await blocker.CommitAsync();
+        Assert.Equal(WorkspaceMemberOutcome.Forbidden, await restore.WaitAsync(Timeout));
+        Assert.True(await admin.Set<WorkspaceMembership>().AnyAsync(m => m.Id == _idleMembership && m.IsSuspended));
+        Assert.False(await admin.Set<WorkspaceAuditEvent>().AnyAsync(e => e.ActorMembershipId == _memberMembership));
     }
 
     private WorkspaceMemberService Members(MyProjectDbContext db, Guid? userId = null, Guid? sessionId = null,

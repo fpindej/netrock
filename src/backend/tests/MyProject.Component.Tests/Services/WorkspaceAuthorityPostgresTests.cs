@@ -4,6 +4,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Tenancy.Directory;
 
 namespace MyProject.Component.Tests.Services;
@@ -52,7 +53,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         var b = await reader.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_b));
         Assert.NotNull(a);
         Assert.NotNull(b);
-        Assert.Equal(AppPermissions.Roles.View, Assert.Single(Grants(a)));
+        Assert.True(Grants(a).SetEquals(RolePermissionPolicy.WorkspaceGrants));
         Assert.True(Grants(b).SetEquals(local.Append(AppPermissions.Assistant.Use)));
         await writer.Set<WorkspaceRolePermission>().Where(p => p.TenantId == _b && p.Permission == AppPermissions.Assistant.Premium)
             .ExecuteDeleteAsync();
@@ -78,7 +79,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.True(a.IsOwner);
         Assert.Equal(45, a.Rank);
         Assert.Equal(_role, Assert.Single(a.RoleIds));
-        Assert.Equal(AppPermissions.Roles.View, Assert.Single(Grants(a)));
+        Assert.True(Grants(a).SetEquals(RolePermissionPolicy.WorkspaceGrants));
         Assert.False(a.HasPermission(_b, _user, _member, AppPermissions.Roles.View));
         Assert.False(a.HasPermission(_a, Guid.NewGuid(), _member, AppPermissions.Roles.View));
         Assert.False(a.HasPermission(_a, _user, Guid.NewGuid(), AppPermissions.Roles.View));
@@ -124,9 +125,11 @@ public sealed class WorkspaceAuthorityPostgresTests
         var extra = Guid.NewGuid();
         var other = Guid.NewGuid();
         await using var writer = database.CreateContext();
+        await writer.Set<WorkspaceMembership>().Where(m => m.TenantId == _a && m.Id == _member)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.IsOwner, false));
         writer.AddRange(
-            new ApplicationUser { Id = other, UserName = "other", SecurityStamp = "test" },
-            new WorkspaceMembership { TenantId = _a, Id = other, UserId = other },
+            new ApplicationUser { Id = other, UserName = "other", SecurityStamp = "test", EmailConfirmed = true },
+            new WorkspaceMembership { TenantId = _a, Id = other, UserId = other, IsOwner = true },
             new WorkspaceRole { TenantId = _a, Id = extra, Name = "Lead", NormalizedName = "LEAD", Rank = 60 },
             new WorkspaceRoleAssignment { TenantId = _a, MembershipId = other, RoleId = extra },
             new WorkspaceRolePermission { TenantId = _a, RoleId = extra, Permission = AppPermissions.Roles.View },

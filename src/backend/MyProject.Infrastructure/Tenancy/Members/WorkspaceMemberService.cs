@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Application.Tenancy.Members;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -7,12 +8,13 @@ using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Tenancy.Invitations;
+using MyProject.Infrastructure.Tenancy.Roles;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Tenancy.Members;
 
 /// <summary>
-/// Owner administration of workspace memberships. Every operation starts from the request's admitted owner and its
+/// Workspace administration. Every operation starts from the request's admitted administrator and its
 /// validated session, then revalidates that exact membership inside its own workspace-bound transaction: reads in one
 /// read-only snapshot, writes through <see cref="WorkspaceWriteTransaction"/> under the workspace lock that serializes
 /// every workspace write. A write then locks the target membership (<c>FOR UPDATE</c>, which waits for the target's
@@ -50,7 +52,7 @@ internal sealed class WorkspaceMemberService(
         return await db.ReadWorkspaceSnapshotAsync(tenantId, session, timeProvider, async (authority, ct) =>
         {
             var decision = Decide(authority, tenantId, session.UserId, expectedMembershipId);
-            if (decision != WorkspaceMemberOutcome.Success)
+            if (decision != WorkspaceMemberOutcome.Success || authority is null)
             {
                 return new WorkspaceMemberList(decision, [], 0, pageNumber, pageSize);
             }
@@ -66,10 +68,10 @@ internal sealed class WorkspaceMemberService(
                     {
                         m.Id,
                         Email = verified ? u.Email : null,
-                        CanManage = !m.IsOwner && m.Id != expectedMembershipId,
                         Verified = verified,
                         m.IsOwner,
                         m.IsSuspended,
+                        m.SuspendedByDelegate,
                         Roles = db.Set<WorkspaceRoleAssignment>()
                             .Where(a => a.TenantId == tenantId && a.MembershipId == m.Id)
                             .Select(a => a.RoleId)
@@ -79,10 +81,19 @@ internal sealed class WorkspaceMemberService(
                 .Take(pageSize)
                 .ToListAsync(ct);
 
-            var members = rows
-                .Select(r => new WorkspaceMemberView(r.Id, r.Email is null ? null : PiiMasker.MaskEmail(r.Email),
-                    r.IsOwner, r.IsSuspended, r.Roles.Order().ToArray(), r.CanManage, r.CanManage && r.Verified))
-                .ToList();
+            var catalog = authority.IsOwner ? [] : await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
+            var delegation = new WorkspaceDelegation(authority, catalog);
+            var protectedIds = authority.IsOwner ? [] : await ProtectedMembershipsAsync(tenantId, ct);
+            if (!authority.IsOwner)
+            {
+                await WorkspaceRoleReader.RequireCompleteCatalogAsync(db, ct);
+            }
+            var members = rows.Select(r =>
+            {
+                var reason = delegation.MemberLock(r.Id, r.IsOwner, protectedIds.Contains(r.Id) || (r.IsSuspended && !r.SuspendedByDelegate), r.Roles);
+                return new WorkspaceMemberView(r.Id, r.Email is null ? null : PiiMasker.MaskEmail(r.Email),
+                    r.IsOwner, r.IsSuspended, r.Roles.Order().ToArray(), reason is null, reason is null && r.Verified, reason);
+            }).ToList();
             return new WorkspaceMemberList(WorkspaceMemberOutcome.Success, members, total, pageNumber, pageSize);
         }, cancellationToken);
     }
@@ -96,26 +107,8 @@ internal sealed class WorkspaceMemberService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, _, audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, membershipId, expected, Change.Roles, requested, async (current, _, audit, ct) =>
         {
-            // Reading the current set above already holds the assignment table against policy DDL.
-            // A new restrictive policy could hide a grant, even if its role is hidden as well.
-            if (await db.Database.SqlQueryRaw<bool>("""
-                SELECT EXISTS (
-                    SELECT FROM pg_catalog.pg_policy
-                    WHERE polrelid = 'auth."WorkspaceRoleAssignments"'::regclass AND NOT polpermissive
-                ) AS "Value"
-                """).SingleAsync(ct))
-            {
-                throw new InvalidOperationException("Cannot verify every role assignment under a restrictive policy.");
-            }
-
-            var validCount = await db.Set<WorkspaceRole>()
-                .CountAsync(r => r.TenantId == tenantId && requested.Contains(r.Id), ct);
-            if (validCount != requested.Length)
-            {
-                return WorkspaceMemberOutcome.Invalid;
-            }
             if (SameRoles(current.RoleIds, requested))
             {
                 return null;
@@ -129,7 +122,7 @@ internal sealed class WorkspaceMemberService(
                 return WorkspaceMemberOutcome.VerificationRequired;
             }
 
-            await ReplaceAssignmentsAsync(tenantId, membershipId, current.RoleIds, requested, ct);
+            await ReplaceAssignmentsAsync(tenantId, membershipId, current.UserId, current.RoleIds, requested, ct);
             await audit("workspace_member.roles_changed", ct);
             return null;
         }, cancellationToken);
@@ -154,7 +147,7 @@ internal sealed class WorkspaceMemberService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, actor, audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, membershipId, expected, Change.Remove, [], async (current, actor, audit, ct) =>
         {
             if (!Matches(current, expected))
             {
@@ -163,7 +156,7 @@ internal sealed class WorkspaceMemberService(
 
             // Before the membership goes, while the account still holds it: an invitation bound to this account, sent
             // before it joined or to an address it used earlier, must never readmit it.
-            await WorkspaceInvitationService.UnbindRecipientAsync(db, tenantId, actor, current.UserId, ct);
+            await WorkspaceInvitationService.UnbindRecipientAsync(db, tenantId, actor.MembershipId, current.UserId, ct);
 
             // The assignment foreign key cascades as a referential action, which row security does not filter, so
             // assignments hidden from this login go with the membership instead of surviving it.
@@ -190,7 +183,7 @@ internal sealed class WorkspaceMemberService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, _, audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, membershipId, expected, Change.Suspension, [], async (current, actor, audit, ct) =>
         {
             // A repeated request after a lost response finds its own result and records nothing new.
             if (current.IsSuspended == suspended)
@@ -205,10 +198,11 @@ internal sealed class WorkspaceMemberService(
 
             var changed = await db.Set<WorkspaceMembership>()
                 .Where(m => m.TenantId == tenantId && m.Id == membershipId && !m.IsOwner && m.IsSuspended != suspended)
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsSuspended, suspended), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsSuspended, suspended)
+                    .SetProperty(m => m.SuspendedByDelegate, suspended && !actor.IsOwner), ct);
             if (changed != 1
                 || !await db.Set<WorkspaceMembership>().AnyAsync(m =>
-                    m.TenantId == tenantId && m.Id == membershipId && !m.IsOwner && m.IsSuspended == suspended, ct))
+                    m.TenantId == tenantId && m.Id == membershipId && !m.IsOwner && m.IsSuspended == suspended && m.SuspendedByDelegate == (suspended && !actor.IsOwner), ct))
             {
                 throw new InvalidOperationException("The locked workspace membership was not updated.");
             }
@@ -233,7 +227,7 @@ internal sealed class WorkspaceMemberService(
     }
 
     /// <summary>Write only the difference and verify the resulting local grants before recording success.</summary>
-    private async Task ReplaceAssignmentsAsync(Guid tenantId, Guid membershipId, IReadOnlyList<Guid> current,
+    private async Task ReplaceAssignmentsAsync(Guid tenantId, Guid membershipId, Guid userId, IReadOnlyList<Guid> current,
         Guid[] requested, CancellationToken ct)
     {
         var remove = current.Except(requested).ToArray();
@@ -246,9 +240,14 @@ internal sealed class WorkspaceMemberService(
         }
         if (add.Length > 0)
         {
+            // Only new assignments acknowledge an incident. The account is locked FOR SHARE
+            // by IsVerifiedAccountAsync. An assignment during a lock cannot restore delegation.
+            var incident = await db.Set<OwnershipRevocation>().Where(r => r.UserId == userId
+                    && !db.Set<AdministrativeLock>().Any(l => l.UserId == userId))
+                .Select(r => (Guid?)r.LockId).SingleOrDefaultAsync(ct);
             await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO auth."WorkspaceRoleAssignments" ("TenantId", "MembershipId", "RoleId")
-                SELECT {tenantId}, {membershipId}, unnest({add}::uuid[])
+                INSERT INTO auth."WorkspaceRoleAssignments" ("TenantId", "MembershipId", "RoleId", "DelegationApprovedAfterLockId")
+                SELECT {tenantId}, {membershipId}, unnest({add}::uuid[]), {incident}
                 """, ct);
         }
         if (!SameRoles(await ReadRolesAsync(tenantId, membershipId, ct), requested))
@@ -257,14 +256,17 @@ internal sealed class WorkspaceMemberService(
         }
     }
 
+    private enum Change { Roles, Suspension, Remove }
+
     /// <summary>
-    /// Runs <paramref name="step"/> under the workspace write transaction for the admitted owner, after locking and
-    /// rereading the target. A step receives the target, the revalidated acting owner membership and a receipt callback,
+    /// Runs <paramref name="step"/> under the workspace write transaction for the admitted administrator, after locking and
+    /// rereading the target. A step receives the target, the revalidated acting membership and a receipt callback,
     /// and returns null to commit, or a rejection, which rolls back the attempt and is reported instead of the helper's
     /// missing outcome. Its receipt callback reuses one identifier on every attempt.
     /// </summary>
     private async Task<WorkspaceMemberOutcome> WriteAsync(Guid tenantId, Guid expectedMembershipId, Guid membershipId,
-        Func<TargetState, Guid, Func<string, CancellationToken, Task>, CancellationToken, Task<WorkspaceMemberOutcome?>> step,
+        WorkspaceMemberState expected, Change change, Guid[] requested,
+        Func<TargetState, WorkspaceAuthority, Func<string, CancellationToken, Task>, CancellationToken, Task<WorkspaceMemberOutcome?>> step,
         CancellationToken cancellationToken)
     {
         var admitted = Admit(tenantId, expectedMembershipId, out var session, out var member);
@@ -273,6 +275,11 @@ internal sealed class WorkspaceMemberService(
             return admitted;
         }
 
+        // Removal unbinds invitations and permanently deletes assignments. It remains an owner operation.
+        if (change == Change.Remove && !member.IsOwner)
+        {
+            return WorkspaceMemberOutcome.Forbidden;
+        }
         var actor = member.MembershipId;
         if (membershipId == Guid.Empty)
         {
@@ -282,11 +289,11 @@ internal sealed class WorkspaceMemberService(
         // Set only as the last action of a rejecting step, so a retried attempt never inherits it.
         WorkspaceMemberOutcome? rejection = null;
         var eventId = Guid.NewGuid();
-        var outcome = await db.ExecuteWorkspaceWriteAsync(tenantId, actor, session, timeProvider,
-            authority => authority.IsOwner,
-            async ct =>
+        var outcome = await db.ExecuteGovernanceWriteAsync(tenantId, actor, session, timeProvider,
+            authority => authority.IsOwner == member.IsOwner && (change == Change.Remove ? authority.IsOwner : authority.CanManageMembers),
+            async (authority, ct) =>
             {
-                var result = await LockedStepAsync(ct);
+                var result = await LockedStepAsync(authority, ct);
                 rejection = result;
                 return result is null;
             }, cancellationToken);
@@ -300,7 +307,7 @@ internal sealed class WorkspaceMemberService(
             _ => throw new InvalidOperationException("Unknown workspace write outcome.")
         };
 
-        async Task<WorkspaceMemberOutcome?> LockedStepAsync(CancellationToken ct)
+        async Task<WorkspaceMemberOutcome?> LockedStepAsync(WorkspaceAuthority authority, CancellationToken ct)
         {
             // The caller's own membership is held FOR SHARE by the transaction; never manage it.
             if (membershipId == actor)
@@ -320,9 +327,55 @@ internal sealed class WorkspaceMemberService(
                 return WorkspaceMemberOutcome.Protected;
             }
 
-            return await step(current, actor, (action, token) => db.AppendWorkspaceAuditAsync(tenantId, eventId, actor, action,
+            if (!authority.IsOwner || expected.RoleRevision is not null || change == Change.Roles)
+            {
+                var catalog = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
+                var delegation = new WorkspaceDelegation(authority, catalog);
+                var protectedMembership = !authority.IsOwner && ((current.IsSuspended && !current.SuspendedByDelegate)
+                    || (await ProtectedMembershipsAsync(tenantId, ct)).Contains(membershipId));
+                await WorkspaceRoleReader.RequireCompleteCatalogAsync(db, ct);
+                if (catalog.Count(r => requested.Contains(r.Id)) != requested.Length)
+                {
+                    return WorkspaceMemberOutcome.Invalid;
+                }
+                var reason = delegation.MemberLock(membershipId, current.IsOwner, protectedMembership, current.RoleIds.Union(requested));
+                if (reason is not null)
+                {
+                    return reason switch
+                    {
+                        WorkspaceManagementLock.Level => WorkspaceMemberOutcome.LevelProtected,
+                        WorkspaceManagementLock.Grants => WorkspaceMemberOutcome.GrantsProtected,
+                        WorkspaceManagementLock.Delegation => WorkspaceMemberOutcome.DelegationProtected,
+                        _ => WorkspaceMemberOutcome.Protected
+                    };
+                }
+                var delegates = catalog.Any(r => requested.Contains(r.Id) && r.Permissions.Contains(AppPermissions.WorkspaceMembers.Manage));
+                if ((!authority.IsOwner || delegates || expected.RoleRevision is not null)
+                    && expected.RoleRevision != WorkspaceRoleReader.Revision(tenantId, catalog))
+                {
+                    return WorkspaceMemberOutcome.Stale;
+                }
+            }
+
+            return await step(current, authority, (action, token) => db.AppendWorkspaceAuditAsync(tenantId, eventId, actor, action,
                 timeProvider.GetUtcNow().UtcDateTime, token, membershipId), ct);
         }
+    }
+
+    // A transfer receipt is mandatory, shares the offer ID and timestamp, and names the recipient.
+    // Avoid opening owner-only nomination scope in a delegate transaction. An unresolved receipt
+    // protects the recipient for the offer lifetime even if a later account incident invalidates it.
+    private async Task<HashSet<Guid>> ProtectedMembershipsAsync(Guid tenantId, CancellationToken ct)
+    {
+        var cutoff = timeProvider.GetUtcNow().UtcDateTime - WorkspaceProvisioningService.OfferLifetime;
+        var events = db.Set<WorkspaceAuditEvent>().Where(e => e.TenantId == tenantId);
+        // A recovered workspace's replaced owners stay under owner control, even after unlock.
+        return await events.Where(e => e.TargetId != null && (e.Action == "workspace.owner_replaced"
+                || (e.Action == WorkspaceOwnershipTransferService.OfferedAction && e.OccurredAt > cutoff
+                && !events.Any(end => end.TargetId == e.Id &&
+                    (end.Action == WorkspaceOwnershipTransferService.WithdrawnAction
+                     || end.Action == WorkspaceOwnerTransferAcceptance.AcceptedAction)))))
+            .Select(e => e.TargetId!.Value).ToHashSetAsync(ct);
     }
 
     /// <summary>The request-entry check shared by every operation. Revalidated later inside the transaction.</summary>
@@ -350,7 +403,7 @@ internal sealed class WorkspaceMemberService(
             return WorkspaceMemberOutcome.Missing;
         }
 
-        return authority.IsOwner && authority.MembershipId == expectedMembershipId
+        return authority.CanManageMembers && authority.MembershipId == expectedMembershipId
             ? WorkspaceMemberOutcome.Success
             : WorkspaceMemberOutcome.Forbidden;
     }
@@ -366,11 +419,11 @@ internal sealed class WorkspaceMemberService(
             """, ct);
         var row = await db.Set<WorkspaceMembership>().AsNoTracking()
             .Where(m => m.TenantId == tenantId && m.Id == membershipId)
-            .Select(m => new { m.UserId, m.IsOwner, m.IsSuspended })
+            .Select(m => new { m.UserId, m.IsOwner, m.IsSuspended, m.SuspendedByDelegate })
             .SingleOrDefaultAsync(ct);
         return row is null
             ? null
-            : new TargetState(row.UserId, row.IsOwner, row.IsSuspended, await ReadRolesAsync(tenantId, membershipId, ct));
+            : new TargetState(row.UserId, row.IsOwner, row.IsSuspended, row.SuspendedByDelegate, await ReadRolesAsync(tenantId, membershipId, ct));
     }
 
     private async Task<Guid[]> ReadRolesAsync(Guid tenantId, Guid membershipId, CancellationToken ct) =>
@@ -409,6 +462,7 @@ internal sealed class WorkspaceMemberService(
     /// <param name="UserId">The member's account. Used server-side only, never returned to the owner.</param>
     /// <param name="IsOwner">The stored ownership flag.</param>
     /// <param name="IsSuspended">The stored suspension flag.</param>
+    /// <param name="SuspendedByDelegate">Whether a delegate may lift the current suspension.</param>
     /// <param name="RoleIds">Visible assignments in ascending order.</param>
-    private sealed record TargetState(Guid UserId, bool IsOwner, bool IsSuspended, IReadOnlyList<Guid> RoleIds);
+    private sealed record TargetState(Guid UserId, bool IsOwner, bool IsSuspended, bool SuspendedByDelegate, IReadOnlyList<Guid> RoleIds);
 }

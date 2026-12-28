@@ -437,7 +437,9 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         Assert.Equal(scopeA, authority.IsOwner);
         Assert.Equal(_roleId, Assert.Single(authority.RoleIds));
         Assert.True(authority.HasPermission(tenant, _member, _membershipId, permission));
-        Assert.False(authority.HasPermission(tenant, _member, _membershipId, foreignPermission));
+        // Only the approved owner in A has both local codes. Neither code applies to another route.
+        Assert.Equal(scopeA, authority.HasPermission(tenant, _member, _membershipId, foreignPermission));
+        Assert.False(authority.HasPermission(foreign, _member, _membershipId, foreignPermission));
         Assert.Null(await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(foreign)));
         Assert.Equal(tenant, await db.Set<Workspace>().Select(w => w.Id).SingleAsync());
         Assert.Equal(0, await db.Set<WorkspaceRolePermission>().CountAsync(p => p.TenantId == foreign));

@@ -35,6 +35,7 @@ public sealed class WorkspaceAccessController(IWorkspaceAccess access, IUserCont
                 Name = membership.Name,
                 MembershipId = membership.MembershipId,
                 IsOwner = membership.IsOwner,
+                CanManageMembers = membership.CanManageMembers,
                 Permissions = membership.Permissions
             })
             : NotFound();

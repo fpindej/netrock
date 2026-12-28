@@ -13,7 +13,7 @@ public class RolePermissionPolicyTests
 
         Assert.True(grants.SetEquals(
         [
-            AppPermissions.Roles.View, AppPermissions.Assistant.Use, AppPermissions.Assistant.History,
+            AppPermissions.WorkspaceMembers.Manage, AppPermissions.Roles.View, AppPermissions.Assistant.Use, AppPermissions.Assistant.History,
             AppPermissions.Assistant.PersonalKeys, AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted
         ]));
     }

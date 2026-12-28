@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy.Roles;
 using MyProject.Component.Tests.Fixtures;
@@ -60,7 +61,7 @@ public sealed class WorkspaceRolesPostgresTests
         {
             AppPermissions.Assistant.History, AppPermissions.Assistant.PersonalKeys,
             AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted,
-            AppPermissions.Assistant.Use, AppPermissions.Roles.View
+            AppPermissions.Assistant.Use, AppPermissions.Roles.View, AppPermissions.WorkspaceMembers.Manage
         }, list.GrantablePermissions);
         Assert.Collection(list.Roles,
             held =>
@@ -490,6 +491,48 @@ public sealed class WorkspaceRolesPostgresTests
         Assert.Equal(WorkspaceRoleOutcome.Missing, await delete.WaitAsync(Timeout));
         await using var admin = Admin(database);
         Assert.True(await admin.Set<WorkspaceRole>().AnyAsync(r => r.Id == _support));
+    }
+
+    [PostgresFact]
+    public async Task Position_TwoOwnersUsingOneCatalog_OnlyOneMoveCommits()
+    {
+        await using var database = await SeedAsync();
+        await using var first = Runtime(database);
+        await using var second = Runtime(database);
+        var revision = (await Roles(first).ListAsync(_a, _ownerMembership)).Revision;
+        await using var blocker = await Blocker.BeginAsync(database);
+        await blocker.ExecuteAsync($"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = '{_a}' FOR UPDATE""");
+        var moves = new[]
+        {
+            Roles(first).PositionAsync(_a, _ownerMembership, _support, revision, _held, RolePlacement.Above),
+            Roles(second).PositionAsync(_a, _ownerMembership, _held, revision, null, RolePlacement.NoAuthority)
+        };
+        await WaitForWaitersAsync(database, 2);
+        await blocker.CommitAsync();
+        var outcomes = await Task.WhenAll(moves).WaitAsync(Timeout);
+        Assert.Equal(new[] { WorkspaceRoleOutcome.Success, WorkspaceRoleOutcome.Stale }.Order(), outcomes.Order());
+        await using var admin = Admin(database);
+        Assert.Equal(["workspace_role.repositioned"], await ReceiptsAsync(admin, _a));
+    }
+
+    [PostgresFact]
+    public async Task Position_OnlyRole_CanLeaveBaseUnlessHolderIsUnverified()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        await using var admin = Admin(database);
+        var service = Roles(db);
+        Assert.Equal(WorkspaceRoleOutcome.Success, await service.DeleteAsync(_a, _ownerMembership, _support, SupportState));
+        var revision = (await service.ListAsync(_a, _ownerMembership)).Revision;
+        Assert.Equal(WorkspaceRoleOutcome.Success, await service.PositionAsync(_a, _ownerMembership, _held, revision, null, RolePlacement.NoAuthority));
+        var places = await service.PlacementsAsync(_a, _ownerMembership, _held);
+        Assert.Contains(places.Options, o => o.CanPlace && o.Placement == RolePlacement.Above && o.AnchorRoleId is null);
+        await admin.Users.Where(u => u.Id == _member).ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, false));
+        var blocked = await service.PlacementsAsync(_a, _ownerMembership, _held);
+        Assert.Contains(blocked.Options, o => !o.CanPlace && o.LockReason == RolePlacementLockReason.HoldersNotVerified);
+        Assert.Equal(WorkspaceRoleOutcome.HoldersNotVerified,
+            await service.PositionAsync(_a, _ownerMembership, _held, places.Revision, null, RolePlacement.Above));
+        Assert.Equal(0, await admin.Set<WorkspaceRole>().Where(r => r.Id == _held).Select(r => r.Rank).SingleAsync());
     }
 
     private WorkspaceRoleService Roles(MyProjectDbContext db, Guid? userId = null, Guid? sessionId = null,

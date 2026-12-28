@@ -38,10 +38,10 @@ internal sealed class WorkspaceAssistantGrant(
 
     /// <summary>Per-account daily ceiling here.</summary>
     internal int MemberLimit => Math.Min(policy.MemberLimit, deployment.UserLimit);
-    /// <summary>Personal billing requires all deployment, workspace and role approvals.</summary>
+    /// <summary>Personal billing requires all deployment, workspace and member approvals.</summary>
     internal bool PersonalKeys => policy.PersonalKeysEnabled && options.PersonalKeysOn(deployment.PersonalKeysEnabled)
         && Allows(AppPermissions.Assistant.PersonalKeys);
-    /// <summary>Saving is opt-in and requires both policy and role approval.</summary>
+    /// <summary>Saving is opt-in and requires both policy and member approval.</summary>
     internal bool History => policy.HistoryEnabled && history.Enabled && Allows(AppPermissions.Assistant.History);
 
     /// <summary>Only the operator can opt into paying for tiered models across workspaces.</summary>

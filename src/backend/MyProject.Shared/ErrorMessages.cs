@@ -23,6 +23,15 @@ public static class ErrorMessages
     /// <summary>Changes to the selected workspace.</summary>
     public static class Workspace
     {
+        /// <summary>A delegate may manage only members and roles below the delegation level.</summary>
+        public static readonly Error LevelProtected = new("workspace_level_protected", "Choose a member and roles below your delegated level.");
+
+        /// <summary>Every permission must be covered by one higher delegating role.</summary>
+        public static readonly Error GrantsProtected = new("workspace_grants_protected", "A higher delegating role must cover every permission on the target role.");
+
+        /// <summary>Only workspace owners may grant or change delegated administration.</summary>
+        public static readonly Error DelegationProtected = new("workspace_delegation_protected", "Only an owner can manage delegated administration.");
+
         /// <summary>Sign in again with your password to manage this workspace.</summary>
         public static readonly Error SignInRequired = new("workspace_sign_in_required", "Sign in again with your password to manage this workspace.");
 

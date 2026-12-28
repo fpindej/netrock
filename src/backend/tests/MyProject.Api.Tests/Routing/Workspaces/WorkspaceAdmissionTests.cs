@@ -11,6 +11,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 
@@ -237,6 +238,41 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
             TimeProvider.System.GetUtcNow().UtcDateTime);
         using var denied = await client.GetAsync(path);
         await ProblemDetailsAssert.HasCodeAsync(denied, 401, "auth_not_authenticated");
+    }
+
+    [PostgresFact]
+    public async Task ApprovedOwner_GetsOnlyLiveLocalCatalog_WithoutAssignmentsOrCrossWorkspaceRights()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Users.Manage);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var account = await _factory.CreateAccountAsync();
+        var owner = await _factory.JoinAsync(a.TenantId, account.UserId);
+        await _factory.JoinAsync(b.TenantId, account.UserId, b.RoleId);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == owner).IsOwner = true);
+        using var client = Client(account.Token);
+        var access = (await client.GetFromJsonAsync<WorkspaceAccess>(Authority(a.TenantId)))!;
+        Assert.True(access.IsOwner && access.CanManageMembers);
+        Assert.Equal(RolePermissionPolicy.WorkspaceGrants.Order(StringComparer.Ordinal), access.Permissions);
+        Assert.Contains(AppPermissions.Assistant.Use, access.Permissions);
+        Assert.DoesNotContain(AppPermissions.Users.Manage, access.Permissions);
+        Assert.DoesNotContain("*", access.Permissions);
+        Assert.Empty(access.Permissions.Intersect(AppPermissions.Platform));
+        var ordinary = (await client.GetFromJsonAsync<WorkspaceAccess>(Authority(b.TenantId)))!;
+        Assert.False(ordinary.IsOwner || ordinary.CanManageMembers);
+        Assert.Equal([AppPermissions.Roles.View], ordinary.Permissions);
+
+        await _factory.WriteAsync(db => db.Add(new WorkspaceRoleAssignment
+        { TenantId = a.TenantId, MembershipId = owner, RoleId = a.RoleId }));
+        Assert.Equal(access.Permissions, (await client.GetFromJsonAsync<WorkspaceAccess>(Authority(a.TenantId)))!.Permissions);
+        await _factory.WriteAsync(db => db.Set<Workspace>().Single(w => w.Id == a.TenantId).Status = WorkspaceStatus.Suspended);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Authority(a.TenantId))).StatusCode);
+        await _factory.WriteAsync(db =>
+        {
+            db.Set<Workspace>().Single(w => w.Id == a.TenantId).Status = WorkspaceStatus.Active;
+            db.Set<WorkspaceMembership>().Single(m => m.Id == owner).IsSuspended = true;
+        });
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Authority(a.TenantId))).StatusCode);
+        Assert.Equal(ordinary.Permissions, (await client.GetFromJsonAsync<WorkspaceAccess>(Authority(b.TenantId)))!.Permissions);
     }
 
     [Fact]

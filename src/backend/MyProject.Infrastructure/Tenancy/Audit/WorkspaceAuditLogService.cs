@@ -38,6 +38,7 @@ internal sealed class WorkspaceAuditLogService(
         // Written by the platform owner acceptance for each owner membership it replaces.
         ["workspace.owner_replaced"] = WorkspaceAuditTarget.Membership,
         ["workspace_role.created"] = WorkspaceAuditTarget.Role,
+        ["workspace_role.repositioned"] = WorkspaceAuditTarget.Role,
         ["workspace_role.renamed"] = WorkspaceAuditTarget.Role,
         ["workspace_role.permissions_changed"] = WorkspaceAuditTarget.Role,
         ["workspace_role.deleted"] = WorkspaceAuditTarget.Role,

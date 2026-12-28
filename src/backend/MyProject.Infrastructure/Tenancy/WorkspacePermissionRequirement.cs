@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Identity.Services;
 
 namespace MyProject.Infrastructure.Tenancy;
@@ -13,8 +14,9 @@ public sealed record WorkspacePermissionRequirement(string Permission) : IAuthor
     /// <summary>Policy name prefix of <c>WorkspacePermission:{permission}</c>.</summary>
     public const string PolicyPrefix = "WorkspacePermission:";
 
-    /// <summary>Whether a workspace role can grant the permission. Exact ordinal match against the workspace allowlist.</summary>
+    /// <summary>Whether a standalone attribute suffices. Delegation requires live actor, target and role checks.</summary>
     /// <param name="permission">The permission code.</param>
     /// <returns><c>true</c> only for an allowlisted workspace permission.</returns>
-    public static bool IsGrantable(string permission) => RolePermissionPolicy.WorkspaceGrants.Contains(permission);
+    public static bool IsGrantable(string permission) =>
+        permission != AppPermissions.WorkspaceMembers.Manage && RolePermissionPolicy.WorkspaceGrants.Contains(permission);
 }
