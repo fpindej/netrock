@@ -604,6 +604,13 @@ it('keeps the picker and account actions on an outage, then stops checking on de
 		const screen = await render(Workspace, { user, destinations: sameName });
 		const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
 		await expect.element(members).toBeVisible();
+		route.params = {};
+		await screen.rerender({
+			user: { ...user },
+			destinations: sameName.map((item) => ({ ...item }))
+		});
+		await expect.element(members).toBeVisible();
+		expect(request).toHaveBeenCalledTimes(1);
 		window.dispatchEvent(new Event('focus'));
 		await expect.element(members).not.toBeInTheDocument();
 		expect(sessionStorage.getItem('workspace-navigation')).not.toBeNull();
@@ -1631,6 +1638,13 @@ it.each([
 		await capture('workspace-invites-' + width);
 		await trigger.click();
 		await page.getByRole('menuitem', { name: m.workspace_transfer_replace() }).click();
+		await expect
+			.element(
+				dialog.getByText(
+					m.workspace_transfer_replaces({ member: target.email + ' · ' + target.membershipId })
+				)
+			)
+			.toBeVisible();
 		await screen.rerender({ transferReview: { ...scope, transfer: { ...transfer, id: second } } });
 		post.mockResolvedValueOnce(created);
 		await dialog.getByRole('button', { name: m.workspace_transfer_replace() }).click();

@@ -361,9 +361,15 @@
 										: m.workspace_members_suspend_hint(target)}
 					</span>
 					{#if change.kind === 'transfer' && change.previous}
-						{m.workspace_transfer_replaces({
-							member: change.previous.recipientMembershipId
-						})}
+						{@const previousId = change.previous.recipientMembershipId}
+						{@const previousEmail = members?.items.find(
+							(member) => member.membershipId === previousId
+						)?.email}
+						<span class="mt-2 block">
+							{m.workspace_transfer_replaces({
+								member: previousEmail ? previousEmail + ' · ' + previousId : previousId
+							})}
+						</span>
 					{/if}
 
 					{#if exact}

@@ -40,11 +40,12 @@
 	let workspace = $derived(unavailable ? undefined : snapshot);
 	// A tab preference can supply navigation only. Page actions and the assistant use
 	// the explicit route's workspace, never the remembered one.
-	const scope = $derived({
-		userId: data.user.id,
-		tenantId: page.params.tenantId,
-		destinations: data.destinations
-	});
+	// Kit replaces params and layout data during global navigation. Derive primitive
+	// identities first so equivalent responses cannot tear down an active check.
+	const accountId = $derived(data.user.id);
+	const routeTenant = $derived(page.params.tenantId);
+	const directory = $derived(JSON.stringify(data.destinations));
+	const scope = $derived({ userId: accountId, tenantId: routeTenant, directory });
 	let checked = $state.raw<{ scope: typeof scope; access?: WorkspaceAccess; excluded?: string }>();
 	const remembered = $derived(
 		!page.params.tenantId && checked?.scope === scope ? checked : undefined
@@ -53,7 +54,7 @@
 
 	$effect(() => {
 		const current = scope;
-		if (page.params.tenantId) {
+		if (current.tenantId) {
 			if (workspace) rememberWorkspaceSelection(current.userId, workspace);
 			else if (
 				!unavailable &&

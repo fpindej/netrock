@@ -9,7 +9,10 @@
 	import * as m from '#lib/paraglide/messages';
 	import WorkspacePermissions from './WorkspacePermissions.svelte';
 
-	let { workspace }: { workspace: WorkspaceAccess } = $props();
+	interface Props {
+		workspace: WorkspaceAccess;
+	}
+	let { workspace }: Props = $props();
 	const assistant = useAssistant();
 	const roles = $derived(workspace.permissions.includes('roles.view'));
 	const Icon = $derived(
@@ -29,20 +32,32 @@
 				<h2 class="text-lg font-semibold">{m.workspace_team()}</h2>
 				<p class="text-sm text-muted-foreground">{m.workspace_team_hint()}</p>
 				<div class="flex flex-wrap gap-2 pt-2">
-					<Button href={resolve(`t/${workspace.tenantId}?view=members`)}>
+					<Button
+						class="h-auto min-h-11 whitespace-normal"
+						href={resolve(`t/${workspace.tenantId}?view=members`)}
+					>
 						{m.workspace_manage_members()}<ArrowRight aria-hidden="true" />
 					</Button>
-					<Button variant="outline" href="#workspace-roles">{m.workspace_manage_roles()}</Button>
+					<Button
+						class="h-auto min-h-11 whitespace-normal"
+						variant="outline"
+						href="#workspace-roles"
+					>
+						{m.workspace_manage_roles()}
+					</Button>
 				</div>
 			{:else if roles}
 				<h2 class="text-lg font-semibold">{m.workspace_roles()}</h2>
 				<p class="text-sm text-muted-foreground">{m.workspace_read_roles_hint()}</p>
-				<Button href="#workspace-roles">
+				<Button class="h-auto min-h-11 whitespace-normal" href="#workspace-roles">
 					{m.workspace_read_roles()}<ArrowRight aria-hidden="true" />
 				</Button>
 			{:else if assistant?.available}
 				<h2 class="text-lg font-semibold">{m.nav_assistant()}</h2>
-				<Button href={resolve(`t/${workspace.tenantId}/assistant`)}>
+				<Button
+					class="h-auto min-h-11 whitespace-normal"
+					href={resolve(`t/${workspace.tenantId}/assistant`)}
+				>
 					{m.workspace_open_chat()}<ArrowRight aria-hidden="true" />
 				</Button>
 			{:else}

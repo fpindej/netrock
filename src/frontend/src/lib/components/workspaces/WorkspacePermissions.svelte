@@ -2,7 +2,10 @@
 	import { Check } from '@lucide/svelte';
 	import { groupWorkspacePermissions } from './permission-groups';
 	import { workspacePermissionLabel } from './permission-label';
-	let { permissions }: { permissions: string[] } = $props();
+	interface Props {
+		permissions: string[];
+	}
+	let { permissions }: Props = $props();
 </script>
 
 <div class="@container">
