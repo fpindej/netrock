@@ -128,3 +128,18 @@
 		animation: none;
 	}
 }
+
+/* Keep the layout and accessible status immediately. Only show visual feedback
+   for reads that take longer than the navigation progress threshold. */
+@keyframes pending-indicator {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.pending-indicator {
+	animation: pending-indicator 0s 150ms backwards;
+}

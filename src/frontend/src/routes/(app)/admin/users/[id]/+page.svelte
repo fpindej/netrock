@@ -3,7 +3,6 @@
 	import { UserDetailCards } from '#lib/components/admin';
 	import { EyeOff } from '@lucide/svelte';
 	import { getUserDisplayName, hasPermission, Permissions } from '#lib/utils';
-	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
@@ -11,11 +10,6 @@
 
 	let piiMasked = $derived(!hasPermission(data.user, Permissions.Users.ViewPii));
 	let displayName = $derived(getUserDisplayName(data.adminUser));
-
-	$effect(() => {
-		setDynamicLabel(displayName);
-		return () => clearDynamicLabel();
-	});
 </script>
 
 <svelte:head>

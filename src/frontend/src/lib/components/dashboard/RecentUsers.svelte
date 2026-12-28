@@ -59,5 +59,5 @@
 		{m.error_tryAgain()}
 	</button>
 {:else}
-	<p class="text-sm text-muted-foreground" role="status">{m.nav_loadingPage()}</p>
+	<p class="pending-indicator text-sm text-muted-foreground" role="status">{m.nav_loadingPage()}</p>
 {/if}

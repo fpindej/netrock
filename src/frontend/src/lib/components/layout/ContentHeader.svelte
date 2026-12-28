@@ -3,7 +3,8 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { breadcrumbState } from '#lib/state/breadcrumb.svelte.ts';
+	import { getUserDisplayName } from '#lib/utils/users.ts';
+	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { adminRoutes } from '#lib/config';
 	import * as m from '#lib/paraglide/messages';
 
@@ -51,7 +52,12 @@
 				});
 		}
 		const last = segments.at(-1) ?? '';
-		result.push({ label: breadcrumbState.dynamicLabel || last });
+		// Use the same response as the heading, including during server rendering.
+		const { adminUser, role, job } = page.data;
+		const label = adminUser
+			? getUserDisplayName(adminUser)
+			: (role?.name ?? (job ? jobLabel(job.id) : last));
+		result.push({ label });
 		return result;
 	});
 </script>

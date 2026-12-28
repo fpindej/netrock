@@ -10,7 +10,6 @@
 	} from '#lib/components/admin';
 	import { CircleCheck, Eye, Lock } from '@lucide/svelte';
 	import { createCooldown, createFormRecovery } from '#lib/state';
-	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
 	import {
 		getGrantablePermissions,
 		getRoleDetailStatus,
@@ -92,11 +91,6 @@
 	let permissionsDirty = $state(false);
 
 	const cooldown = createCooldown();
-
-	$effect(() => {
-		setDynamicLabel(data.role.name);
-		return () => clearDynamicLabel();
-	});
 </script>
 
 <svelte:head>
