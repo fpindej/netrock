@@ -19,6 +19,7 @@ internal static class WorkspaceDirectorySchema
     private static readonly Lazy<string> RowSecuritySql = new(() => ReadArtifact("workspace-directory-row-security.sql"));
 
     private static readonly Lazy<string> PolicyRowSecuritySql = new(() => ReadArtifact("assistant-workspace-policy-row-security.sql"));
+    private static readonly Lazy<string> FundingRowSecuritySql = new(() => ReadArtifact("assistant-funding-row-security.sql"));
     private static readonly Lazy<string> UsageRowSecuritySql = new(() => ReadArtifact("assistant-workspace-usage-row-security.sql"));
     private static readonly Lazy<string> AuditRowSecuritySql = new(() => ReadArtifact("workspace-audit-row-security.sql"));
 
@@ -73,13 +74,14 @@ internal static class WorkspaceDirectorySchema
             await ApplyInvitationRowSecurityAsync(database, database.OwnerRole);
             await ApplyUsageRowSecurityAsync(database, database.OwnerRole);
             await ApplyPolicyRowSecurityAsync(database, database.OwnerRole);
+            await ApplyFundingRowSecurityAsync(database, database.OwnerRole);
             await ApplyHistoryRowSecurityAsync(database, database.OwnerRole);
             await using (var connection = new NpgsqlConnection(database.AdminConnectionString))
             {
                 await connection.OpenAsync();
                 await using var revoke = new NpgsqlCommand(
                     $"""
-                    REVOKE DELETE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" FROM {database.RuntimeRole};
+                    REVOKE DELETE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", auth."AssistantWorkspaceKeys", auth."AssistantFundingUsage" FROM {database.RuntimeRole};
                     REVOKE UPDATE, DELETE ON auth."WorkspaceSupportGrants" FROM {database.RuntimeRole};
                     GRANT SELECT, INSERT, UPDATE ("EndedAt", "EndReason", "EndedByUserId") ON auth."WorkspaceSupportGrants" TO {database.RuntimeRole};
                     REVOKE UPDATE, DELETE ON {AuditTable}, auth."WorkspaceExchanges" FROM {database.RuntimeRole};
@@ -122,6 +124,10 @@ internal static class WorkspaceDirectorySchema
     /// <summary>Install the owner-managed workspace assistant policy.</summary>
     internal static Task ApplyPolicyRowSecurityAsync(PostgresRestrictedRoleDatabase database, string role) =>
         ApplyArtifactAsync(database, PolicyRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
+
+    /// <summary>Install the owner-managed assistant funding policies.</summary>
+    internal static Task ApplyFundingRowSecurityAsync(PostgresRestrictedRoleDatabase database, string role) =>
+        ApplyArtifactAsync(database, FundingRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
 
     /// <summary>Run the workspace assistant history artifact the same way as <see cref="ApplyRowSecurityAsync"/>.</summary>
     internal static Task ApplyHistoryRowSecurityAsync(PostgresRestrictedRoleDatabase database, string? role) =>
@@ -184,6 +190,7 @@ internal static class WorkspaceDirectorySchema
         await RuntimeDatabaseVerifier.VerifyWorkspaceInvitationsAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceUsageAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspacePolicyAsync(connection, CancellationToken.None);
+        await RuntimeDatabaseVerifier.VerifyAssistantFundingAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceHistoryAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyInstallationTableAsync(connection, CancellationToken.None);
     }

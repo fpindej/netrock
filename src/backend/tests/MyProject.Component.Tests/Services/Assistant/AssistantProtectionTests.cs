@@ -14,7 +14,7 @@ public class AssistantProtectionTests
 {
     private const string Key = "0123456789abcdef0123456789abcdef";
     private const string OtherKey = "abcdef0123456789abcdef0123456789";
-    private static readonly string[] Purposes = ["Assistant", "AssistantHistory", "AssistantPersonalKeys"];
+    private static readonly string[] Purposes = ["Assistant", "AssistantHistory", "AssistantPersonalKeys", "AssistantWorkspaceKeys"];
 
     private static ServiceProvider Create(bool enabled, string key, string oauthKey = OtherKey)
     {

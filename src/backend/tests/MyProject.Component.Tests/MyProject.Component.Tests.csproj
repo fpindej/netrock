@@ -39,6 +39,8 @@
               CopyToOutputDirectory="PreserveNewest" />
         <None Include="../../database/assistant-workspace-policy-row-security.sql" Link="Postgres/assistant-workspace-policy-row-security.sql"
               CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/assistant-funding-row-security.sql" Link="Postgres/assistant-funding-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
         <None Include="../../database/workspace-assistant-history-row-security.sql" Link="Postgres/workspace-assistant-history-row-security.sql"
               CopyToOutputDirectory="PreserveNewest" />
         <!-- Run as the table owner to pin the operator's expired invitation cleanup. -->

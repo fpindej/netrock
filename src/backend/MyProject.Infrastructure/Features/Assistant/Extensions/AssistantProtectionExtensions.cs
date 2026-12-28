@@ -8,7 +8,7 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 
 namespace MyProject.Infrastructure.Features.Assistant.Extensions;
 
-/// <summary>Protects operator credentials, saved conversations and personal credentials under distinct purposes.</summary>
+/// <summary>Protects operator credentials, saved conversations and personal and workspace credentials under distinct purposes.</summary>
 internal static class AssistantProtectionExtensions
 {
     private const string MissingKey = "Assistant:EncryptionKey requires a dedicated secret of at least 32 characters.";
@@ -25,6 +25,8 @@ internal static class AssistantProtectionExtensions
             (sp, _) => Create(sp, "assistant-history-encryption"u8));
         services.AddKeyedSingleton<ISecretEncryptionService>("AssistantPersonalKeys",
             (sp, _) => Create(sp, "assistant-personal-key-encryption"u8));
+        services.AddKeyedSingleton<ISecretEncryptionService>("AssistantWorkspaceKeys",
+            (sp, _) => Create(sp, "assistant-workspace-key-encryption"u8));
     }
 
     private static bool HasMaterial(string? key) => key?.Trim().Length >= 32;

@@ -450,7 +450,7 @@ for attempt in 1 2; do
     psql_as app_runtime app -f /work/verify-audit.sql >/dev/null || fail 'runtime directory check'
     docker cp "$NEW/src/backend/database/verify-workspace-invitations.sql" "$CONTAINER:/work/verify-invitations.sql" >/dev/null
     psql_as app_runtime app -f /work/verify-invitations.sql >/dev/null || fail 'runtime invitation check'
-    for artifact in verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-workspace-assistant-history.sql; do
+    for artifact in verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-assistant-funding.sql verify-workspace-assistant-history.sql; do
         if [ -f "$NEW/src/backend/database/$artifact" ]; then
             docker cp "$NEW/src/backend/database/$artifact" "$CONTAINER:/work/$artifact" >/dev/null
             psql_as app_runtime app -f "/work/$artifact" >/dev/null || fail "runtime verification of $artifact"

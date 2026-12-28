@@ -262,6 +262,51 @@ public sealed class AssistantWorkspacePolicyPostgresTests
     }
 
     [PostgresFact]
+    public async Task Funding_IsolatedEvenWithCompetingPlatformOrAccountScopes()
+    {
+        await using var database = await SeedAsync();
+        await using var connection = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        await AdminExecuteAsync(database, $"""
+            INSERT INTO auth."AssistantWorkspaceKeys" ("TenantId", "Provider", "Revision", "EncryptedKey")
+            VALUES ('{_a}', 'Example', '{Guid.NewGuid()}', 'sealed');
+            INSERT INTO auth."AssistantFundingUsage" ("TenantId", "Provider", "Model", "Source", "Day", "Requests")
+            VALUES ('{_a}', 'Example', 'sample', 'Workspace', CURRENT_DATE, 1)
+            """);
+        foreach (var table in new[] { """auth."AssistantWorkspaceKeys" """, """auth."AssistantFundingUsage" """ })
+        {
+            var count = $"SELECT count(*) FROM {table}";
+            Assert.Equal(1L, await ScalarAsync(connection, _a, count));
+            Assert.Equal(0L, await ScalarAsync(connection, _b, count));
+            Assert.Equal(0L, await ScalarAsync(connection, null, count));
+            Assert.Equal(0L, await ScalarAsync(connection, _a, $"SET LOCAL app.platform_directory = 'on'; {count}"));
+            Assert.Equal(0L, await ScalarAsync(connection, _a, $"SET LOCAL app.support_grant = '{Guid.NewGuid()}'; {count}"));
+            Assert.Equal(0L, await ScalarAsync(connection, _a, $"SET LOCAL app.account_id = '{_owner}'; {count}"));
+            Assert.Equal(0, await ExecuteAsync(connection, _b, $"""UPDATE {table} SET "Provider" = 'Other'"""));
+            Assert.Equal(1, await ExecuteAsync(connection, _a, $"""UPDATE {table} SET "Provider" = 'Other'"""));
+            var move = await Assert.ThrowsAsync<PostgresException>(() =>
+                ExecuteAsync(connection, _a, $"""UPDATE {table} SET "TenantId" = '{_b}'"""));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, move.SqlState);
+            var delete = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(connection, _a, $"DELETE FROM {table}"));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, delete.SqlState);
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("AssistantWorkspaceKeys")]
+    [InlineData("AssistantFundingUsage")]
+    public async Task Funding_UnexpectedPolicyBlocksInstallationAndRuntime(string table)
+    {
+        await using var database = await SeedAsync();
+        await WorkspaceDirectorySchema.ApplyFundingRowSecurityAsync(database, database.OwnerRole);
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
+        await AdminExecuteAsync(database, $"""ALTER POLICY tenant_read ON auth."{table}" USING (true)""");
+        await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+        await AdminExecuteAsync(database, $"""CREATE POLICY extra ON auth."{table}" FOR SELECT USING (true)""");
+        await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+        await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.ApplyFundingRowSecurityAsync(database, database.OwnerRole));
+    }
+
+    [PostgresFact]
     public async Task ReadPolicy_UnboundOrOtherWorkspaceTransaction_FailsClosed()
     {
         await using var database = await SeedAsync();
