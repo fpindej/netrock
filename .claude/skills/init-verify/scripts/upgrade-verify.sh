@@ -206,6 +206,9 @@ echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate
 # Only the two private exports are modified, after generating all migrations.
 CUTOVER=src/backend/database/workspace-cutover.sql
 has_cutover() { git -C "$REPO" cat-file -e "$TO_SHA:$CUTOVER" 2>/dev/null; }
+if [ -f "$OLD/$CUTOVER" ]; then
+    (cd "$OLD" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore -o "$WORK/release-owner")
+fi
 for app in "$OLD" "$NEW"; do
     api="$app/src/backend/$NAME.WebApi"
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
@@ -283,7 +286,7 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 # Reuse PostgreSQL's isolated loopback. Never pass a database URL from the host.
 check_seeder() {
     local app=$1 snapshot=$2 database=${3:-upgraded} login=postgres password=$pg_password
-    if [ "$snapshot" = after ] && git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+    if [ -f "$app/src/backend/database/verify-workspace-directory.sql" ]; then
         login=directory_runtime
         password=$runtime_password
     fi
@@ -311,8 +314,38 @@ check_seeder() {
     echo "ok: $expected, all rows and grants preserved ($snapshot)"
 }
 
+run_preparation() {
+    ConnectionStrings__Database="Host=127.0.0.1;Database=${3:-deployed};Username=${4:-deployment_owner};Password=$owner_password" \
+        docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+        -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
+        -e DatabasePreparation__InitializeMultipleWorkspaces="${2:-false}" \
+        -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
+        -v "$WORK/${5:-owner}:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1
+}
+owner_password=$(openssl rand -hex 24)
 step 'Run the release startup seeder before backup'
-check_seeder "$OLD" before
+if [ -f "$OLD/$CUTOVER" ]; then
+    # Current releases require forced policies and a restricted login even to reject this pre-cutover fixture.
+    # Prepare a clone, leaving the raw migration schema untouched for the EF parity and restore checks.
+    OWNER_PASSWORD=$owner_password RUNTIME_PASSWORD=$runtime_password docker exec -i -e OWNER_PASSWORD -e RUNTIME_PASSWORD \
+        "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+\getenv owner_password OWNER_PASSWORD
+\getenv runtime_password RUNTIME_PASSWORD
+CREATE ROLE release_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE directory_runtime LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS PASSWORD :'runtime_password';
+CREATE DATABASE baseline OWNER release_owner;
+SQL
+    docker exec "$CONTAINER" pg_dump -U postgres -d upgraded -Fc -f /tmp/baseline.dump
+    docker exec "$CONTAINER" pg_restore -U postgres -d baseline --role=release_owner --exit-on-error --no-owner /tmp/baseline.dump
+    run_preparation false false baseline release_owner release-owner || { tail -n 20 "$LOG" >&2; fail 'release preparation'; }
+    check_seeder "$OLD" before baseline
+    query postgres 'DROP DATABASE baseline' >/dev/null
+    query postgres 'DROP ROLE directory_runtime, release_owner' >/dev/null
+else
+    check_seeder "$OLD" before
+fi
 
 step 'Back up before migrating'
 docker exec "$CONTAINER" pg_dump -U postgres -d upgraded -Fc -f /tmp/before-upgrade.dump
@@ -527,23 +560,12 @@ check_seeder "$NEW" after
 check_seeder "$NEW" after
 
 step 'Rehearse the actual owner command on a separate copy of the populated backup'
-owner_password=$(openssl rand -hex 24)
 OWNER_PASSWORD=$owner_password docker exec -i -e OWNER_PASSWORD "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
 \getenv password OWNER_PASSWORD
 CREATE ROLE deployment_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
 CREATE DATABASE deployed OWNER deployment_owner;
 SQL
 docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
-run_preparation() {
-    ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
-        docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
-        -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
-        -e DatabasePreparation__InitializeMultipleWorkspaces="${2:-false}" \
-        -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
-        -v "$WORK/owner:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
-        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1
-}
 prepare_deployed() {
     run_preparation "$1" || { tail -n 20 "$LOG" >&2; fail "owner preparation with jobs=$1"; }
 }
