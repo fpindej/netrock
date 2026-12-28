@@ -1100,6 +1100,27 @@ export interface paths {
 		patch: operations['WorkspaceAssistantHistory_RenameConversation'];
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/assistant/workspace-keys': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists this workspace's provider connections without secrets. */
+		get: operations['WorkspaceAssistantKeys_ListWorkspaceKeys'];
+		/**
+		 * Adds, replaces or revokes a workspace provider key.
+		 * @description Saving requires recent password sign-in. Revocation remains available. No provider call. Reload after a conflict or lost response.
+		 */
+		put: operations['WorkspaceAssistantKeys_ChangeWorkspaceKey'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users': {
 		parameters: {
 			query?: never;
@@ -2408,6 +2429,21 @@ export interface components {
 			/** Format: date-time */
 			createdAt: string;
 		};
+		/** @description Usable means the key matches the approved destination. Sending also requires active policy and grants. */
+		AssistantWorkspaceKeyResponse: {
+			provider: string;
+			/** Format: uuid */
+			revision: string;
+			hasKey: boolean;
+			canSave: boolean;
+			usable: boolean;
+		};
+		/** @description Owner controls for the membership that loaded the form. */
+		AssistantWorkspaceKeysResponse: {
+			/** Format: uuid */
+			membershipId: string;
+			providers: components['schemas']['AssistantWorkspaceKeyResponse'][];
+		};
 		/** @description The workspace assistant policy. It only narrows the deployment: deployment switches and limits always win. */
 		AssistantWorkspacePolicyResponse: {
 			/**
@@ -2539,6 +2575,25 @@ export interface components {
 		CancelOwnerOfferRequest: {
 			/** Format: uuid */
 			expectedOfferId: string;
+		};
+		/** @description A change to the exact workspace connection the owner saw. */
+		ChangeAssistantWorkspaceKeyRequest: {
+			/**
+			 * Format: uuid
+			 * @description Original workspace membership.
+			 */
+			expectedMembershipId: string;
+			/**
+			 * Format: uuid
+			 * @description Observed revision, including after revocation. Empty only before first use.
+			 */
+			expectedRevision: string;
+			/** @description Approved provider identifier, or a removed provider for revocation. */
+			provider: string;
+			/** @description Explicitly remove the stored secret. Mutually exclusive with ApiKey. */
+			revoke: boolean;
+			/** @description Write-only credential. Omit for revocation. */
+			apiKey?: null | string;
 		};
 		/** @description Represents a request to change the current user's password. */
 		ChangePasswordRequest: {
@@ -8276,6 +8331,151 @@ export interface operations {
 				};
 			};
 			/** @description If the conversation changed concurrently (assistant_history_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceAssistantKeys_ListWorkspaceKeys: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Approved providers and saved credentials available for removal. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantWorkspaceKeysResponse'];
+				};
+			};
+			/** @description Conflicting selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace ownership is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceAssistantKeys_ChangeWorkspaceKey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ChangeAssistantWorkspaceKeyRequest'];
+			};
+		};
+		responses: {
+			/** @description Change and workspace receipt committed. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid change (validation_failed, bad_request, assistant_invalid_configuration). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Owner membership and recent proof for saves (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Stale revision or busy workspace (assistant_configuration_conflict, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

@@ -20,12 +20,13 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// read-only snapshot, writes through <see cref="WorkspaceWriteTransaction"/> under the workspace lock, which also
 /// serializes every policy change. A change replaces the revision and commits its workspace receipt with it.
 /// </summary>
-internal sealed class AssistantWorkspacePolicyService(
+internal sealed partial class AssistantWorkspacePolicyService(
     MyProjectDbContext db,
     TimeProvider timeProvider,
     WorkspaceAdmission admission,
     IHttpContextAccessor http,
-    IOptions<AssistantOptions> options) : IAssistantWorkspacePolicyService
+    IOptions<AssistantOptions> options,
+    AssistantWorkspaceKeyCodec codec) : IAssistantWorkspacePolicyService, IAssistantWorkspaceKeyService
 {
     /// <summary>The workspace receipt of a committed policy change.</summary>
     internal const string ChangedAction = "assistant_policy.changed";
