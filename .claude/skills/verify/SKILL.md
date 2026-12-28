@@ -8,4 +8,4 @@ Run the commands in the CLAUDE.md "Verification" section. They are the only copy
 - Run each step in order and stop at the first failure, showing its errors.
 - Report counts per step: tests passed, failed and skipped per test project, frontend tests, lint and format result, svelte-check errors and warnings. Compare warnings with the base branch and say "same as before" instead of treating existing warnings as new.
 
-UI-visible changes also need a real-browser check. In the template repo (`.claude/skills/init-verify/` exists), use `/init-verify`. In a generated project, follow the "Browser verification" step of `/polish-ui`.
+UI-visible changes also need a real-browser check. Follow the "Browser verification" step of `/polish-ui`.

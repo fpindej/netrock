@@ -7,6 +7,10 @@ This directory holds the notes written for each stack of PRs or major feature bu
 One session doc per stack or major feature, not per PR or per session. A single small PR needs none.
 Session docs are immutable history: never update old ones to match the current state.
 
+<!-- {INIT_TEMPLATE} -->
+List each new template session note and asset in `.init/cleanup.txt` so it stays out of generated apps.
+<!-- {INIT_END} -->
+
 ## File Naming
 
 ```

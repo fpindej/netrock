@@ -1,4 +1,4 @@
-# Security assurance for NETrock v3
+# Security assurance for MyProject
 
 ## Decision for a deployment owner
 
@@ -6,7 +6,9 @@
 
 Keep staging internal, with synthetic records and the assistant off. Test integrations in isolation with synthetic payloads. Before exposing staging to a network, verify unique secrets, TLS, trusted proxies, database role separation and operator MFA. Leave external identity providers disabled unless their MFA and recovery policies meet the same standard.
 
-The supported starting point is one API process, a primary PostgreSQL 18 database and an explicitly trusted frontend. One workspace is the installation default. Multiple workspaces use the same permission checks. Each adopter is responsible for preserving those checks in new features.
+The supported starting point is one API process, a primary PostgreSQL 18 database and an explicitly trusted frontend. Check the [initial workspace mode](../README.md) before preparing an empty database. Multiple workspaces use the same permission checks. Each adopter is responsible for preserving those checks in new features.
+
+<!-- {INIT_TEMPLATE} -->
 
 This assessment applies to the upstream NETrock template. Issue and pull request numbers refer to that repository. Recheck every control after customizing an application.
 
@@ -18,6 +20,10 @@ The review compares the shipped v3.0.0 baseline with the changes tracked under `
 - `#590` introduced explicit workspace routes. The platform operator provisions and recovers workspaces. Operating one still requires a separate membership. Owning a workspace authorizes local administration. A role called Admin means only the permissions assigned in that workspace.
 - `#832` specified multiple replicas and real upgrades. Two hosts with independent database pools exercise revocation, and the populated upgrade is rehearsed separately. Process-local caches and rate limits still limit this recommendation to one API process. Track horizontal scaling separately in `#886`.
 
+<!-- {INIT_END} -->
+
+Record fresh evidence for this application. Upstream tests cannot certify a customized deployment.
+
 ## Deployment gates
 
 Severity below describes potential impact if a control is missing. Exposure depends on how the application is deployed. The gate owner should record the date, release commit, result and a redacted evidence link.
@@ -25,7 +31,7 @@ Severity below describes potential impact if a control is missing. Exposure depe
 | Priority and owner | When it matters | Required evidence |
 | --- | --- | --- |
 | P0 · Identity operator | High impact for projects initialized before the changes or using shared sample secrets | Supply unique external JWT and OAuth encryption secrets before startup. Check repository history, CI artifacts and backups for previous copies. Rotate any exposed values. Prove an independent sign-in path first, plan fresh sign-ins and replace encrypted OAuth credentials. Verify the assistant uses a separate secret. |
-| P0 · Access administrator | High impact for privileged sessions | Record TOTP enrollment and a successful two-factor sign-in for every platform role holder, including delegated roles, and each workspace owner. Require a review of Connected Accounts before granting access. Recheck after recovery, an administrative 2FA reset or a role change. Verify MFA and recovery policies on every enabled provider. NETrock does not enforce enrollment. Without local 2FA or a platform role, an owner can still be linked by verified email. See [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html). |
+| P0 · Access administrator | High impact for privileged sessions | Record TOTP enrollment and a successful two-factor sign-in for every platform role holder, including delegated roles, and each workspace owner. Require a review of Connected Accounts before granting access. Recheck after recovery, an administrative 2FA reset or a role change. Verify MFA and recovery policies on every enabled provider. The application does not enforce enrollment. Without local 2FA or a platform role, an owner can still be linked by verified email. See [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html). |
 | P0 · Database operator | High impact for every installation | Rehearse preparation and restore on an isolated copy with synthetic records. Use a distinct offline owner, restricted application login and protected backup identity. Verify forced policies under the runtime login, separate workspaces, full row counts after restore and erasure replay. Verify database and backup access restrictions, including the Data Protection key ring. |
 | P0 · Deployment operator | High impact when the proxy, application or object store is reachable across a trust boundary | Supply an explicit API base, configure trusted proxy addresses, restrict direct access and require TLS across boundaries. Test forwarded client identity, rejected origins, callback addresses, object privacy and per-client throttling. Verify old avatar objects before changing buckets. |
 | P0 · Application owner | High impact on ported or custom functionality | Deploy the API before the web client. Confirm cookie clients no longer read token fields. In staging rehearse transfer, lock, removal, stale tabs, same-name local roles, refused reads and writes, and recovery with a second verified operator. Verify that every custom route declares its scope and denies missing authority. |
@@ -92,7 +98,7 @@ References use [OWASP ASVS 5.0.0](https://asvs.owasp.org/). They identify relate
 | Jobs and audit · V8.3, V16.2.5 | Restricted worker and separate workspace activity feed | Role or policy drift, cross-workspace receipts and retries | `HangfireRestrictedRolePostgresTests`, `WorkspaceAuditPostgresTests`, `AuditAuthorityScopesTests`. There is no general tenant file service or bulk export in this release. |
 | Assistant privacy · V8.4.1, V13.3.2, V14.2 | Owner of a conversation reads and appends to it with a permitted provider | Same account in another workspace, another membership, changed destination, rotation and interrupted delivery | `WorkspaceAssistantConnectionPostgresTests`, `WorkspaceAssistantHistoryServicePostgresTests`. Real provider adapters use synthetic HTTP responses. |
 | Usage · V2.3, V15.4.2 | Four counters advance together | Concurrent reservations at the limit, held locks, failed increments, rejoin | `AssistantReservationPostgresTests`. Independent vendor billing and actual prices were outside scope. |
-| Operations · V12.3, V13.3, V15.2 | Explicit inputs, fresh install and initialized migrations | Missing configuration, empty test discovery, skipped PostgreSQL and missing migrations | [CI](../.github/workflows/ci.yml), initializer checks and the evidence below. No production service was contacted. |
+| Operations · V12.3, V13.3, V15.2 | Explicit inputs, fresh install and initialized migrations | Missing configuration, empty test discovery, skipped PostgreSQL and missing migrations | [CI](../.github/workflows/ci.yml), [strict PostgreSQL tests](development.md#real-postgresql-tests) and [deployment evidence](#collecting-evidence). |
 
 ### How to interpret access changes
 
@@ -115,7 +121,7 @@ The global audit log is intentionally available across accounts to a platform au
 ```mermaid
 sequenceDiagram
     participant App as Browser
-    participant API as NETrock
+    participant API as MyProject
     participant DB as PostgreSQL
     participant AI as Provider
     alt Local navigation
@@ -168,6 +174,8 @@ Tests include `WorkspaceAssistantHistoryPostgresTests`, `WorkspaceInvitationsPos
 
 Local data deletion cannot retract a previous disclosure to a configured external service. Verify the provider's retention and deletion process before enabling use with customer data.
 
+<!-- {INIT_TEMPLATE} -->
+
 ## Review outcomes and limitations
 
 | Decision | Risk and exposure | Evidence and remaining responsibility |
@@ -183,12 +191,16 @@ Local data deletion cannot retract a previous disclosure to a configured externa
 | `#881` · Clear expired invitation addresses | Privacy exposure increases with time and volume | The offline owner can purge eligible rows under forced policies. Reruns, lock contention, refusal on drift and rollback were tested. Nothing schedules this automatically. The deployment owner sets the interval and checks the outcome. |
 | `#882` and `#883` · Bound proxy destinations | High impact if an upstream redirect or a misconfigured base changes where credentials go | Built web client and synthetic loopback services verified a path prefix, rejection of an invalid base and refusal of redirects. Use the final API URL directly. Restrict network egress and protect DNS and configuration access. |
 
-### What the checks cannot establish
+<!-- {INIT_END} -->
+
+## What the checks cannot establish
 
 - The API can set transaction-local database scope. The workspace table inventory catches unclassified tables and missing forced policies. Each existing policy family has a separate verifier. Adding a new table still requires writing and registering its exact verifier. A generic check for any policy would be insufficient. Scope callers and operator scripts need code review on every extension. See [OWASP multitenant guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Application_Security_Cheat_Sheet.html).
 - Authentication rechecks current sessions on the primary. A cached profile can still be stale for a minute and another instance can keep old provider settings for five minutes. Per-process rate limits multiply with instances. The two-host revocation test does not cover distributed throttling, external poolers or replica lag.
-- The backend and frontend images use unprivileged final users. An isolated build-context check excluded synthetic environment files. Action pins leave container tags, transitive downloads and runner controls outside the guarantee. NuGet including transitive packages and pnpm reported no known advisories in the scanned release candidate graphs. Repeat scans at release and deployment. See [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use).
+- The backend and frontend images use unprivileged final users. An isolated build-context check excluded synthetic environment files. Action pins leave container tags, transitive downloads and runner controls outside the guarantee. Repeat scans at release and deployment. See [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use).
 - The local object store, mail sink, provider doubles and captured application output do not establish the access policy on production files, notification services, telemetry, retention or backups. The deployment owner must verify these independently.
+
+<!-- {INIT_TEMPLATE} -->
 
 ## Release evidence
 
@@ -204,8 +216,10 @@ The combined candidate for `#884`, `#885` and `#887` ran locally in isolated env
 - **First run and restart (`#884`).** On macOS, Bash and PowerShell each prepared fresh single and multiple installations. Each of the four disposable stacks retained the selected mode and workspace ID on a second launch without an environment override. Each started with one pending workspace and no memberships. All ten Chromium tests passed once per combination. The single-mode test checks that creation is unavailable after onboarding. Multiple mode also exercises a second workspace and revocation. These runs cover behavior, not flakiness or performance.
 - **Connection reuse (`#885`).** `WorkspaceScopeReusePostgresTests` uses production row policies with matching identifiers in two workspaces. Two prepared queries on one PostgreSQL 18 connection each returned the selected workspace, then no rows without a binding after cancellation. A write to the other workspace failed. A retry in its own scope succeeded with the same restricted role. Both reset settings passed. Forced generic planning is a test condition. The cancellation applies to a blocked statement in the transaction, not to the queries themselves.
 
-## Reproducing the evidence
+<!-- {INIT_END} -->
 
-Start from an exported revision in a new directory with isolated home, secrets and environment. Use synthetic identities, disposable storage and a local provider double. Run [strict PostgreSQL verification](development.md#real-postgresql-tests) on the template, then again after initialization with a generated migration. Run the frontend test, lint, type and build commands from [the developer guide](development.md#verify-before-a-pr). Use [the disposable Chromium procedure](tenant-isolation-tests.md#browser-verification) with a new stack for each mode.
+## Collecting evidence
 
-The populated v2.6.3 rehearsal checks the generated migration, synthetic data and permission catalog on a restored synthetic v2.6.3 database. Offline tests cover legacy lock reconciliation, peer-unavailable operator recovery, workspace cutover and the separate multiple-workspace transition. This proves behavior on the supplied fixtures only. Repeat against every adopter's custom schema before rollout.
+Start from an exported revision in a new directory with isolated home, secrets and environment. Use synthetic identities, disposable storage and a local provider double. Run [strict PostgreSQL verification](development.md#real-postgresql-tests) with the migrations you intend to deploy. Run the frontend test, lint, type and build commands from [the developer guide](development.md#verify-before-a-pr). Use [the disposable Chromium procedure](tenant-isolation-tests.md#browser-verification) with a new stack for each mode.
+
+Rehearse upgrades on an isolated restore with synthetic records. Check permission changes, recovery, cutover and rollback against the actual schema before rollout.

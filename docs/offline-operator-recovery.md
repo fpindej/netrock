@@ -78,4 +78,4 @@ The [legacy import](legacy-lock-reconciliation.md) creates matching ownership re
 
 ## Verification
 
-While `.claude/skills/init-verify/` exists (template repository only), `.claude/skills/init-verify/scripts/operator-recovery-verify.sh` runs the script against a disposable PostgreSQL 18 container loaded with the upgraded schema, the upgrade fixture, a locked operator and a workspace. It covers the dry run, peer attestation, apply, clean repeat, a replay after a later lock, atomic credential revocation and every refusal above, and checks that each refused run leaves the database unchanged.
+The PostgreSQL rehearsal in the matching template revision runs the script against a disposable PostgreSQL 18 container loaded with the upgraded schema, the upgrade fixture, a locked operator and a workspace. It covers the dry run, peer attestation, apply, clean repeat, a replay after a later lock, atomic credential revocation and every refusal above, and checks that each refused run leaves the database unchanged.

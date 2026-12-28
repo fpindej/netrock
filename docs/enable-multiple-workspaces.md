@@ -1,16 +1,16 @@
 # Enable multiple workspaces
 
-Both modes require workspace membership on every workspace route. One workspace is the default.
+Both modes require workspace membership on every workspace route. Check the [project README](../README.md) for the selected mode.
 
 ## Start a new database in multiple-workspace mode
 
-For local Aspire, choose **Multiple workspaces** when init asks, or pass `--multitenancy` (PowerShell `-Multitenancy`). Init writes the setting to the AppHost settings of the generated project, so a later normal launch from any shell uses it, including after `--no-aspire`:
+For local Aspire, check `src/backend/MyProject.AppHost/appsettings.json` before first preparation. Multiple-workspace projects already include this setting.
 
 ```json
 "DatabasePreparation": { "InitializeMultipleWorkspaces": true }
 ```
 
-The AppHost passes it to database preparation on every launch. In a project initialized with a single workspace, add the same line to `src/backend/MyProject.AppHost/appsettings.json` before the first launch on a new, empty database. Substitute the initialized project name. If init already launched Aspire and prepared a single workspace, use the [offline transition](#change-an-existing-installation) instead. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first preparation run with the database owner login. An environment variable also overrides the AppHost settings.
+The AppHost passes it to database preparation on every launch. In a project initialized with a single workspace, add the same line to `src/backend/MyProject.AppHost/appsettings.json` before the first launch on a new, empty database. If Aspire already prepared a single workspace, use the [offline transition](#change-an-existing-installation) instead. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first preparation run with the database owner login. An environment variable also overrides the AppHost settings.
 
 Preparation still creates just one pending workspace. [Nominate its first owner](multitenancy.md#deployment-status) and accept on Home. Afterward the operator can create more workspaces. The choice persists when the variable is removed. Setting it on an existing single-workspace installation fails preparation and leaves the mode unchanged. Preparation can already have applied schema migrations before detecting a conflicting option. Keep the application offline, clear the option (the environment variable or the AppHost setting) and rerun preparation before continuing. It cannot replace a legacy cutover.
 
@@ -120,7 +120,7 @@ After a successful apply, the same command reports `already_enabled` and changes
 
 ## Verification
 
-While `.claude/skills/init-verify/` exists (template repository only), `.claude/skills/init-verify/scripts/multiple-workspaces-verify.sh` runs this file against a disposable PostgreSQL 18 container. The container has the upgraded schema, the populated upgrade fixture, a non-superuser owner with every workspace row security installer applied, and a restricted runtime login. It applies the workspace cutover, then sets up the first owner's acceptance directly in SQL: an `Active` workspace, one owner and the offer consumed. It also adds live sessions, a refresh token, a two-factor challenge, an action approval and an overdue open support grant. Every run is as the owner, except the refusal cases for the superuser and runtime logins. The script checks the following:
+The PostgreSQL rehearsal in the matching template revision runs this file against a disposable PostgreSQL 18 container. The container has the upgraded schema, the populated upgrade fixture, a non-superuser owner with every workspace row security installer applied, and a restricted runtime login. It applies the workspace cutover, then sets up the first owner's acceptance directly in SQL: an `Active` workspace, one owner and the offer consumed. It also adds live sessions, a refresh token, a two-factor challenge, an action approval and an overdue open support grant. Every run is as the owner, except the refusal cases for the superuser and runtime logins. The script checks the following:
 
 - The inventory and dry run change nothing and list the owners, operators, closures and revocations.
 - Every refusal above except the apply marker and the commit-time client recheck is exercised, and each leaves data, row security flags and policies unchanged. This includes a suspended, revoked or locked sole owner, a membership changed after review and a failure injected in the write phase, after the revocations.

@@ -1,12 +1,6 @@
 # Workspace design: approved target
 
-Use [the interactive study](workspace-study.html) to review the three permission levels and the assistant. The study uses sample data. Compare the running screen with the corresponding reference at 1440px, then check short viewports, narrow phones, both languages and both modes. Keep 14px body text and 44px touch targets.
-
-| Reference | What to check |
-| --- | --- |
-| [Member](study-member.png) · [Administrator](study-administrator.png) · [Operator](study-platform-operator.png) | Target content and proportions for each permission set |
-| [Assistant study](study-assistant.png) | Optional panel with sample data |
-| [Desktop](preview/home.png) · [Dark](preview/dark.png) · [Phone](preview/mobile.png) · [Sign-in](preview/login.png) | Current implementation with a local test account and the assistant disabled |
+Review the running screen at 1440px, then check short viewports, narrow phones, both languages and both modes. Keep 14px body text and 44px touch targets.
 
 ## Responsive layout
 
@@ -14,21 +8,21 @@ Use internal padding so the canvas can reach the browser edges. Allow 16px of sp
 
 Home, Profile and Settings use the same `WorkspaceGrid`. Center the content within the space beside the sidebar and cap it at 100rem. At 54rem of usable width, switch from one column to two equal tracks with a 20px gap. Keep the page heading and summary aligned to the outer edges of those tracks. Tables retain their wider canvas.
 
-- [Settings on phones](preview/settings-mobile.png) puts sign-in controls before history and keeps deletion last. [Desktop](preview/settings-desktop.png) and [wide screens](preview/settings-wide.png) pair appearance with activity on the left and security with account deletion on the right. Expanding history should not displace the security controls. [Dark example](preview/settings-dark.png).
-- [Home on wide screens](preview/home-wide.png) keeps figures in a single row across the grid. The two lower panels share a baseline. Group consecutive sign-ins by actor and local day, retaining individual times. Upcoming jobs link to their detail pages. Workspace search opens the command palette independently of the assistant.
-- [Users on desktop](preview/users-desktop.png) keeps the invitation action beside the heading and search inside the results card. Below 44rem of results width, [switch to rows](preview/users-mobile.png). A user without a name needs only one visible email address.
+- Settings on phones puts sign-in controls before history and keeps deletion last. Desktop and wide screens pair appearance with activity on the left and security with account deletion on the right. Expanding history should not displace the security controls.
+- Home on wide screens keeps figures in a single row across the grid. The two lower panels share a baseline. Group consecutive sign-ins by actor and local day, retaining individual times. Upcoming jobs link to their detail pages. Workspace search opens the command palette independently of the assistant.
+- Users on desktop keeps the invitation action beside the heading and search inside the results card. Below 44rem of results width, switch to rows. A user without a name needs only one visible email address.
 
 ## Interaction checks
 
 Use the [workspace browser checks](../../src/frontend/README.md#workspace-browser-checks) with synthetic data. Review the real routes alongside the fixtures. Keep account data, provider secrets and chat content out of screenshots.
 
-| Workflow | What to check | Visual reference |
-| --- | --- | --- |
-| Sign-in, registration, recovery, verification and OAuth callback | Exercise missing and expired links, failed verification loads and mismatched passwords. Keep the error beside the field and clear it once corrected. A long invitation address must wrap at 320px. | Reset [before](preview/polish/reset-before.png) and [after](preview/polish/reset-after.png) |
-| Home, Profile and Settings | Navigate the sidebar, account menu and command palette by keyboard. Check both the avatar and initials. Keep phone controls aligned with other fields. Escape returns focus to the country picker. | [Profile with touch input](preview/polish/profile-touch.png) |
-| Users, Roles, Jobs, Audit and Providers | Follow a filtered list into a detail page and back. Try a long role name, an 820px tablet with the sidebar open and an invitation in landscape. Keep confirmation and cancellation reachable by scrolling the dialog. | Invitation [before](preview/polish/invite-before.png) and [after](preview/polish/invite-after.png) |
-| Assistant, history and provider settings | Test the panel and tab with long messages. Rename and delete a saved chat by keyboard. Check pending and revoked keys, long provider labels and access loss during a response. | Landscape chat [before](preview/polish/chat-before.png) and [after](preview/polish/chat-after.png) |
-| Public and signed-in error boundaries | Read the recovery action in both languages and follow it with the keyboard. Check that the signed-in navigation remains usable. | |
+| Workflow | What to check |
+| --- | --- |
+| Sign-in, registration, recovery, verification and OAuth callback | Exercise missing and expired links, failed verification loads and mismatched passwords. Keep the error beside the field and clear it once corrected. A long invitation address must wrap at 320px. |
+| Home, Profile and Settings | Navigate the sidebar, account menu and command palette by keyboard. Check both the avatar and initials. Keep phone controls aligned with other fields. Escape returns focus to the country picker. |
+| Users, Roles, Jobs, Audit and Providers | Follow a filtered list into a detail page and back. Try a long role name, an 820px tablet with the sidebar open and an invitation in landscape. Keep confirmation and cancellation reachable by scrolling the dialog. |
+| Assistant, history and provider settings | Test the panel and tab with long messages. Rename and delete a saved chat by keyboard. Check pending and revoked keys, long provider labels and access loss during a response. |
+| Public and signed-in error boundaries | Read the recovery action in both languages and follow it with the keyboard. Check that the signed-in navigation remains usable. |
 
 Check English and Czech with Iris, Pine and Lagoon in both modes. Include a narrow phone (320px), short landscape (568 by 320), tablet (768 to 820px), desktop (1440px) and wide desktop (2560px). Vary permissions independently of role names. Include a member, a limited administrator, a read-only viewer and an operator. Check disabled features and denied access separately from empty data.
 
@@ -59,7 +53,7 @@ Count active failed and retrying jobs separately from paused jobs. Link a single
 - Without a selected workspace start with the brand, picker when available, Home and Profile. Show Assistant when the user has access. It opens the panel or returns to the expanded tab. Group Users and Roles under Administration. Group Jobs, Audit log, Providers and assistant settings under Platform. Keep Settings at the bottom. Permission to manage assistant settings is independent of permission to chat.
 - Item: icon plus label, about 40px high (44px on touch), radius about 10 to 12px. Current item: quiet neutral fill, semibold label, accent icon. No start bar, no accent-coloured fill. It must still read as selected at a glance: fill clearly visible on the canvas and stronger than hover.
 - "Dashboard" becomes "Home" ("Domů" in Czech) with a house icon. The /dashboard URL stays.
-- The study leaves out search, account, language and theme. Keep them reachable without adding visual weight: search is an icon button in the brand row next to the collapse button (Cmd/Ctrl+K unchanged); the account is one row under Settings, and its menu holds email, language, light/dark, keyboard shortcuts and log out.
+- Keep search, account, language and theme reachable without adding visual weight: search is an icon button in the brand row next to the collapse button (Cmd/Ctrl+K unchanged); the account is one row under Settings, and its menu holds email, language, light/dark, keyboard shortcuts and log out.
 
 ## Home
 
@@ -85,7 +79,7 @@ Choose one view from the user's permitted destinations. Check platform operation
 
 - Use a floating panel about 400px wide on desktop and a full screen on phones. Show the selected provider and model when configured. Start the transcript with the privacy disclosure. Let users remove attached page context before sending.
 - Measure the space inside the dialog. Below 30rem of available height, let the entire conversation scroll together so the header and composer cannot squeeze out the transcript. In taller panels the transcript scrolls independently. Keep the underlying workspace still.
-- Expand opens the [Assistant tab](preview/assistant-shell-1440.png) inside the workspace. The sidebar stays available, and [phones](preview/assistant-shell-375.png) keep the navigation bar. Switching pages keeps the chat and draft in memory. Closing the tab returns to the original page.
+- Expand opens the Assistant tab inside the workspace. The sidebar stays available, and phones keep the navigation bar. Switching pages keeps the chat and draft in memory. Closing the tab returns to the original page.
 
 The platform switch defaults to off. Only an authorized operator can change it at runtime. Check access on the server for every request and stop active responses when disabled. This applies to personal credentials too. Search, navigation and native workflows remain usable independently.
 
@@ -101,13 +95,13 @@ Before implementation, sketch the primary task at desktop and phone widths. Iden
 | Account | Profile, appearance, security and activity grouped by task | Support direct links to security and activity. Keep deletion separate. |
 | Authentication | Stable brand row and one form | Allow scrolling on short phones. Keep errors near fields and preserve safe input on retry. |
 
-Compare the implementation with the study at 1440px and attach sanitized evidence to the pull request. Include a narrow phone, a short landscape viewport and a dark example. Check English and Czech, keyboard focus, touch, reduced motion and all three palettes. Show the empty, failure and restricted-access cases relevant to the task. Record any unverified cases explicitly.
+Review the implementation at 1440px and attach sanitized evidence to the pull request. Include a narrow phone, a short landscape viewport and a dark example. Check English and Czech, keyboard focus, touch, reduced motion and all three palettes. Show the empty, failure and restricted-access cases relevant to the task. Record any unverified cases explicitly.
 
 ## Administration and platform grids
 
-Use the same centered 100rem workspace for these routes and Home. Choose columns from the space remaining beside the sidebar. At 64rem, [Roles](preview/roles.png) places authority and rank guidance in a 22rem rail. On narrower screens, show the operator first and keep the rules after the ladder.
+Use the same centered 100rem workspace for these routes and Home. Choose columns from the space remaining beside the sidebar. At 64rem, Roles places authority and rank guidance in a 22rem rail. On narrower screens, show the operator first and keep the rules after the ladder.
 
-[Job detail](preview/job-detail.png) reserves a rail for operators who can act. Hide that rail for viewers. [Phone rows](preview/jobs-phone.png) retain the schedule, last run, next run and status. [Audit](preview/audit.png) opens filters for a filtered URL. [Providers](preview/providers.png) keeps saved status visible while credentials are collapsed. Opening a row must never change its configuration.
+Job detail reserves a rail for operators who can act. Hide that rail for viewers. Phone rows retain the schedule, last run, next run and status. Audit opens filters for a filtered URL. Providers keeps saved status visible while credentials are collapsed. Opening a row must never change its configuration.
 
 ## Identifying people, workspaces and roles
 
@@ -117,14 +111,9 @@ Use `EntityId` for technical references. Routine rows lead with the name, status
 
 Keep exact references visible in ownership and removal confirmations. Preserve immutable audit references even after a rename or removal. Show related account links only with permission to view accounts. Job names may fall back to their stable keys. Assistant settings use provider and model names directly. Never add a copy control for saved credentials.
 
-| Synthetic example | Before | After |
-|---|---|---|
-| Two members with the same masked address | [Full IDs on every row](preview/polish/members-before.png) | [Labeled membership references](preview/polish/members-after.png) |
-| Czech workspace activity at 320px | [Short labels](preview/polish/activity-before.png) | [Expanded actor and target IDs](preview/polish/activity-after.png) |
-
 ## Home regression examples
 
-Chromium renders these [workspace fixtures](../../src/frontend/README.md) with a fixed local clock, synthetic accounts and stubbed responses. Compare the [member](preview/home-member-1440.png), [limited administrator](preview/home-admin-1440.png), [operator with a failed job](preview/home-operator-1440.png) and [320px operator with an unknown outcome](preview/home-operator-320.png). The invitation count opens the pending subset of Users. Account guidance stays visible even when the count is zero.
+Chromium renders these [workspace fixtures](../../src/frontend/README.md) with a fixed local clock, synthetic accounts and stubbed responses. Review Home as a member, a limited administrator and an operator with a failed job. At 320px, also check an operator with an unknown job outcome. The invitation count opens the pending subset of Users. Account guidance stays visible even when the count is zero.
 
 ## Control inventory
 
@@ -141,3 +130,34 @@ Start with the existing component that owns the interaction. Keep permissions, d
 | Loading, empty and failed | LoadingSpinner, Skeleton, EmptyState and ErrorState | Reserve the space a result needs. Show an empty state only after a successful read. Retry the affected resource and leave siblings available. |
 
 Use the palette variables in themes.css and the semantic utilities in tailwind.css. Cards use rounded-xl and shadow-card. The canvas uses 20px vertical gaps on small screens and 24px from the small breakpoint. Keep body copy at 14px, use tabular figures and let translated labels wrap. Use the focus-visible ring in base.css, allow 44px for touch targets and keep movement optional under reduced motion.
+
+<!-- {INIT_TEMPLATE} -->
+
+## Template visual references
+
+Use [the interactive study](workspace-study.html) to review the three permission levels and the assistant. The study uses sample data.
+
+| Reference | What to check |
+| --- | --- |
+| [Member](study-member.png) · [Administrator](study-administrator.png) · [Operator](study-platform-operator.png) | Target content and proportions for each permission set |
+| [Assistant study](study-assistant.png) | Optional panel with sample data |
+| [Desktop](preview/home.png) · [Dark](preview/dark.png) · [Phone](preview/mobile.png) · [Sign-in](preview/login.png) | Current implementation with a local test account and the assistant disabled |
+
+- [Settings on phones](preview/settings-mobile.png) · [Desktop](preview/settings-desktop.png) · [wide screens](preview/settings-wide.png) · [Dark example](preview/settings-dark.png)
+- [Home on wide screens](preview/home-wide.png)
+- [Users on desktop](preview/users-desktop.png) · [switch to rows](preview/users-mobile.png)
+- [Assistant tab](preview/assistant-shell-1440.png) · [phones](preview/assistant-shell-375.png)
+- [Roles](preview/roles.png)
+- [Job detail](preview/job-detail.png) · [Phone rows](preview/jobs-phone.png) · [Audit](preview/audit.png) · [Providers](preview/providers.png)
+- [member](preview/home-member-1440.png) · [limited administrator](preview/home-admin-1440.png) · [operator with a failed job](preview/home-operator-1440.png) · [320px operator with an unknown outcome](preview/home-operator-320.png)
+- Sign-in, registration, recovery, verification and OAuth callback - Reset [before](preview/polish/reset-before.png) and [after](preview/polish/reset-after.png)
+- Home, Profile and Settings - [Profile with touch input](preview/polish/profile-touch.png)
+- Users, Roles, Jobs, Audit and Providers - Invitation [before](preview/polish/invite-before.png) and [after](preview/polish/invite-after.png)
+- Assistant, history and provider settings - Landscape chat [before](preview/polish/chat-before.png) and [after](preview/polish/chat-after.png)
+
+| Synthetic example | Before | After |
+|---|---|---|
+| Two members with the same masked address | [Full IDs on every row](preview/polish/members-before.png) | [Labeled membership references](preview/polish/members-after.png) |
+| Czech workspace activity at 320px | [Short labels](preview/polish/activity-before.png) | [Expanded actor and target IDs](preview/polish/activity-after.png) |
+
+<!-- {INIT_END} -->

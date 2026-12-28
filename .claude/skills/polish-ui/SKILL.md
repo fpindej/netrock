@@ -21,8 +21,13 @@ Arguments: a target (route, component path, or image/mockup; ask if missing) and
 3. **Implement**: steps 1-2 produce a brief, not code. Implement it, or hand it to the `engineer` agent with the brief verbatim in the prompt so the direction survives the handoff.
 4. **Audit**: run `web-design-guidelines` on the changed files (accessibility, focus states, interaction details), then `frontend-reviewer` + `ux-designer` in parallel. Fix findings until both reviewers return APPROVE.
 5. **Browser verification**: sweep the target at every breakpoint and orientation in the breakpoint list of `.claude/rules/frontend.md` (section 'Breakpoints'), in light and dark. Check: no scrollbars in dialogs or modals, no horizontal overflow, touch targets at least 44px, no console errors. Screenshots go to the scratchpad first.
-   - Template repo (`.claude/skills/init-verify/` exists): run it inside the `/init-verify` loop and capture with its `scripts/shots.mjs`, which logs in, sets theme and locale, and reports overflow, small targets and console errors per shot.
    - Generated project: run the app, probe for the frontend URL (never assume a port), and drive it with `playwright-cli` or the project Playwright MCP (`.mcp.json`).
    A broken breakpoint is a finding to fix, not a caveat to report.
 6. **Finish**: run the CLAUDE.md Verification commands and commit.
 7. **PR evidence**: commit the meaningful screenshots under `docs/sessions/assets/<date>-<topic>/` and embed them as `/create-pr` describes (grouped by breakpoint and theme, SHA-pinned URLs).
+
+<!-- {INIT_TEMPLATE} -->
+
+In the template, run step 5 inside the `/init-verify` loop. Its `scripts/shots.mjs` logs in, sets theme and locale, and reports overflow, small targets and console errors per shot.
+
+<!-- {INIT_END} -->

@@ -1,8 +1,6 @@
 # Multitenancy
 
-> **Covers:** tenancy status, direction, roadmap, and the upgrade note for the authority changes. **Read this if:** you add entities or permissions, plan multi-tenant work, track epic #590, or upgrade a project made from v1.3.0.
-
-Issue numbers in this document (such as #590) refer to the NETrock template's issue tracker.
+Use this guide when adding entities or permissions, managing workspace access or upgrading a populated installation.
 
 ## Deployment status
 
@@ -14,7 +12,7 @@ The owner opens **Workspace** from the sidebar to manage members, roles, assista
 
 Classify [every HTTP action](#request-scopes). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start. See [permission scopes](security.md#role-and-permission-scope), [workspace boundaries](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
 
-For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an-existing-project).
+See [Upgrading an Existing Project](#upgrading-an-existing-project) for the older schema. Fresh installations already include the workspace model.
 
 ## Where to manage access
 
@@ -126,6 +124,8 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Rankable custom roles | `RoleRankRules`, `RoleManagementService` | A platform role manager can place a custom platform role below their own rank and the operator ceiling. Legacy `User` and `Admin` roles contribute no platform rank |
 | Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
 
+<!-- {INIT_TEMPLATE} -->
+
 ## Roadmap
 
 The [workspace design](tenant-boundaries.md) supersedes the original refresh-token selector and shared role templates. These are coordinated release gates under #590.
@@ -138,6 +138,8 @@ The [workspace design](tenant-boundaries.md) supersedes the original refresh-tok
 | Administration | #594, #595, #602, #827 | Replace account-wide tenant admin actions with membership operations, scope roles and invitations, require operator elevation |
 | Related services | #599, #829, #831 | Scoped jobs, credentials, usage, files and audit |
 | Client and activation | #830, #832 | Rendered workflows, [isolation verification](tenant-isolation-tests.md) and reviewed cutover |
+
+<!-- {INIT_END} -->
 
 ## Upgrading an Existing Project
 
@@ -153,6 +155,8 @@ dotnet ef migrations add AddWorkspaces \
 ```
 
 Review the generated SQL, including session and incident records, membership constraints, audit retention and assistant tables. Follow [owner preparation](before-you-ship.md#database-preparation) and [offline cutover](workspace-cutover.md) on an isolated restore before scheduling downtime. Applying EF migrations alone leaves an upgraded installation unavailable. Never run the v2.6.3 application on the upgraded schema.
+
+<!-- {INIT_TEMPLATE} -->
 
 ### Historical upgrades from v1.3.0
 
@@ -197,7 +201,11 @@ Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to 
 
 Because both frontend tests read those backend files, the template's CI `frontend` paths filter (`.github/workflows/ci.yml`) matches `src/backend/MyProject.Application/Features/Audit/AuditActions.cs` and `src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs`, and its CLAUDE.md runs the frontend checks when either changes. Do the same, or a backend-only change to either file skips those tests.
 
-### Database and First Start
+<!-- {INIT_END} -->
+
+## Database and First Start
+
+<!-- {INIT_TEMPLATE} -->
 
 Add a migration for the new `auth.Roles.Scope` column (existing rows get `Tenant`) and apply it before the new version starts; Development applies it at startup. It also adds a comment to `auth.Roles.Rank`, changing no data.
 
@@ -208,7 +216,9 @@ dotnet ef migrations add AddRoleScope \
   --output-dir Persistence/Migrations
 ```
 
-**First-start steps.** No manual SQL is needed. On the first start the seeder:
+<!-- {INIT_END} -->
+
+**Role seeding** runs automatically at startup. Upgrades from v2.6.3 still require [offline cutover](workspace-cutover.md). On the first start the seeder performs these steps.
 
 1. Converges `Superuser`, and any role whose definition you marked `Platform`, to `Platform` scope and rotates their holders' security stamps.
 2. Converges built-in ranks to 300, 200 and 100. Custom roles keep their stored rank (0 until set). Rank is in no token, so nobody is signed out.
@@ -232,6 +242,10 @@ Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refr
 - When startup stops (the abort cases above), the exception is still logged only to the console.
 
 ### API Consumers
+
+Review [workspace API changes](tenant-boundaries.md#changes-clients-must-plan-for) before changing JWT, account or membership handling.
+
+<!-- {INIT_TEMPLATE} -->
 
 For v3.0.0, review the [breaking changes](tenant-boundaries.md#changes-clients-must-plan-for) to JWTs, `/api/users/me` and administrator operations before upgrading. The table below records historical changes for projects upgrading from v1.3.0. The v3.0.0 scope rules supersede those examples.
 
@@ -263,5 +277,7 @@ For v3.0.0, review the [breaking changes](tenant-boundaries.md#changes-clients-m
 | Only effective permissions are listed (no platform permissions on tenant roles, no unknown values or stored `*`); `grantsAllPermissions` is `true` only for the platform operator role | Role responses, access tokens, `/users/me` | Value change | - |
 | Job actions `AdminTriggerJob`, `AdminPauseJob`, `AdminResumeJob`, `AdminRemoveJob`, `AdminRestoreJobs`, with `authorityScope: "platform"` (now on OAuth provider events too). `AdminUpdateRole` records `rank` and `previousRank` on a rank change, `AdminCreateRole` records a non-zero `rank`. A role move audits every changed role as `AdminUpdateRole`; the moved role adds `anchorRoleId`, `placement` and `respacedRoleIds`, each shifted role `respacedFor` | Audit events | Additive | - |
 | Role events record the acting user (so they show in that user's trail) and the role name under `role` (creation used `roleName`) | Audit events | Value change | - |
+
+<!-- {INIT_END} -->
 
 Back to the [README](../README.md) / [docs index](../README.md#documentation).

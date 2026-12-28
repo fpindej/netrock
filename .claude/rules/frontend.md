@@ -24,7 +24,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest existing feature (forms: `#li
 - Labels and icons come from `adminPageNav` in `#lib/components/layout/admin-nav.ts`. Sidebar, command palette and dashboard list pages through `getAdminSections(user)`; section links open `getAdminSectionLanding(user, scope)` and hide when it is `undefined`.
 - Breadcrumbs render only on detail pages (a path below a section, such as `/admin/users/{id}`). A new section that gets detail pages needs an entry in `sections` in `ContentHeader.svelte` (not type-checked); the detail page sets its own label with `setDynamicLabel`. Section pages need nothing.
 - Page guards: `` if (!hasPermission(user, adminRoutes.X.permission)) throw redirect(303, `/${routes.dashboard}`) ``. Frontend guards are UX only; the backend is authoritative.
-- Roles admin UI target (#603 decision; the current rank fields and `admin_roles_rank*` strings are not migrated yet): new roles UI work shows role order as levels, never rank numbers, sliders or number fields. Ties are one shared level, rank 0 is "No authority" (where new roles start), roles move by relative placement through the server (clients never do rank arithmetic). The only number is a read-only "API rank: N" line on role detail. The backend keeps integer `rank` in every response.
+- Roles admin UI target (the current rank fields and `admin_roles_rank*` strings are not migrated yet): new roles UI work shows role order as levels, never rank numbers, sliders or number fields. Ties are one shared level, rank 0 is "No authority" (where new roles start), roles move by relative placement through the server (clients never do rank arithmetic). The only number is a read-only "API rank: N" line on role detail. The backend keeps integer `rank` in every response.
 
 ## i18n
 
@@ -40,7 +40,7 @@ Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320,
 
 ## Layout and styling
 
-Use the [workspace study and review checklist](../../docs/design/SPEC.md) for visual decisions. Compare the actual page with the role reference. Plan the desktop and phone layouts before building a new workflow.
+Use the [workspace design and review checklist](../../docs/design/SPEC.md) for visual decisions. Check the rendered page with each relevant permission set. Plan the desktop and phone layouts before building a new workflow.
 
 - `h-dvh`, not `h-screen`. The `(app)` shell gives pages the full canvas width (capped at `max-w-[160rem]`, left-aligned) and no title bar: Home opens with its own date and greeting. Other pages open with `PageHeader` (`#lib/components/common`, the only `h1`; badges and other rich lines go in its `meta` snippet), and detail pages get breadcrumbs above it from `ContentHeader`. Tables and operational views use the width; single forms keep a readable width, while Profile and Settings use container queries to distribute tasks across the available space; content grids `lg:grid-cols-2` (not `xl:`); dialog grids start `grid-cols-1`. Padding scales `p-4 sm:p-6 lg:p-8`, gaps `gap-2 sm:gap-3 lg:gap-4`. `min-w-0` on text flex children, `shrink-0` on icons and badges.
 - Action buttons: default size (no `size="sm"`/`"lg"`), `w-full sm:w-auto`, wrapper `flex flex-col gap-2 sm:flex-row sm:justify-end`.

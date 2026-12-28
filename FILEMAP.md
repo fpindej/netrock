@@ -53,7 +53,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `AdminUserQueryExtensions` (searched fields) | The `search` description on `ListUsersRequest` (reaches the spec) and the `admin_users_searchByNamePlaceholder` text |
 | `AppRoles.cs` (built-in ranks) | The numbers are restated in the `Rank` docs of `AdminRoleOutput`, `RoleDetailOutput`, their responses and `CreateRoleRequest` (reach the spec), test fixtures, rules and docs: search the old value |
 | `RoleRankRules` | The range is restated in the column comment of `ApplicationRoleConfiguration` and the `Rank` docs |
-| `RegisterRequestValidator` (password rules) | The other new-password validators, `opt.Password` in the authentication `ServiceCollectionExtensions.cs`, `passwordRules` in `#lib/schemas/auth.ts`; in the template also `init.sh` and `init.ps1` |
+| `RegisterRequestValidator` (password rules) | The other new-password validators, `opt.Password` in the authentication `ServiceCollectionExtensions.cs`, `passwordRules` in `#lib/schemas/auth.ts` |
 
 ## Config and infra
 
@@ -62,19 +62,19 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `EmailOptions`, `FileStorageOptions`, `CaptchaOptions` or any other options class (rename a property) | Bound by string: the key in every `appsettings*.json`, the double-underscore names in `MyProject.AppHost/Program.cs` and `docs/before-you-ship.md` |
 | `JobSchedulingOptions` (`Enabled`) | `AddEmailServices` reads the string key `JobScheduling:Enabled` to choose queued or direct email |
 | `MyProject.AppHost/Program.cs` | Resource `Database` is `ConnectionStrings:Database`. Local ports, credentials and bucket are repeated in `appsettings.Development.json`. Check publish inputs in `docs/before-you-ship.md`. Check `API_URL` and `TURNSTILE_SITE_KEY` in `src/frontend/.env.example` |
-| AppHost `launchSettings.json`, `Program.cs` (port offsets) | `docs/development.md` (Services and ports), `docs/troubleshooting.md`, `src/frontend/e2e/support/environment.ts` (MailPit); in the template also `init.sh`, `init.ps1`, `docs/initialization.md`, `init-scripts.yml` |
-| `DatabasePreparation:InitializeMultipleWorkspaces` (AppHost forwarding, preparation semantics) | `docs/enable-multiple-workspaces.md`; in the template also the workspace-mode line in AppHost `appsettings.json`, `.init/overlay/README.md`, `init.sh`, `init.ps1`, `docs/initialization.md`, `init-scripts.yml` |
+| AppHost `launchSettings.json`, `Program.cs` (port offsets) | `docs/development.md` (Services and ports), `docs/troubleshooting.md`, `src/frontend/e2e/support/environment.ts` (MailPit) |
+| `DatabasePreparation:InitializeMultipleWorkspaces` (AppHost forwarding, preparation semantics) | `docs/enable-multiple-workspaces.md` |
 | `MyProject.WebApi.csproj` (new non-production appsettings file) | `CopyToPublishDirectory="Never"` under `StripDevConfig` and the hard-coded `rm -f` list in the backend `Dockerfile` |
 | `AddPersistedDataProtection` | A new application name or store invalidates every outstanding email link: `docs/security.md` (Data Protection key ring). Every `appsettings*.json` must keep the `Microsoft.AspNetCore` override above Debug, which logs the keys |
 | `HealthCheckExtensions.cs` (paths) | `src/frontend/src/routes/api/health/+server.ts`, `HealthProbe/Program.cs` and the trace filter in `MyProject.ServiceDefaults/Extensions.cs` (literal paths) |
-| PostgreSQL test fixture paths (`src/backend/tests/Postgres/`, `MyProject.Component.Tests/Fixtures/*Postgres*.cs`, `src/backend/database/workspace-directory-row-security.sql`) | Path globs: the `init` filter in `.github/workflows/init-scripts.yml` and the `Compile Include` and artifact `None Include` links in the component and API test `.csproj` files |
+| PostgreSQL test fixture paths (`src/backend/tests/Postgres/`, `MyProject.Component.Tests/Fixtures/*Postgres*.cs`, `src/backend/database/workspace-directory-row-security.sql`) | The `Compile Include` and artifact `None Include` links in the component and API test `.csproj` files |
 | New EF table or changed schema | Classify the exact mapping in `Persistence/TableOwnership.cs`. Review runtime grants, owner policy installer, startup verifier and [extension checks](docs/tenant-boundaries.md#adding-a-mapped-table) |
 | Workspace grants and delegation | `RolePermissionPolicy.WorkspaceGrants` also defines automatic owner access. Check `WorkspaceAuthorityReader`, `WorkspaceDelegation`, permission labels, the authorization matrix in `docs/multitenancy.md` and `WorkspaceHierarchyApiTests`. Keep legacy `CutoverGrants` aligned with `workspace-cutover.sql`. |
-| `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the runtime contract in `verify-workspace-directory.sql`, the expected version and policy counts and owner setup in `upgrade-verify.sh`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
-| `workspace-invitation-row-security.sql` (policy names, settings or version) | `verify-workspace-invitations.sql`, the managed policy list and marker in `expired-invitation-cleanup.sql` and `docs/expired-invitation-cleanup.md`, the `app.invitation_owner` and `app.invitation` keys in `DirectoryTransaction`, the embedded resource names, `WorkspaceDirectorySchema.InvitationPolicies`, policy counts in `upgrade-verify.sh` and `docs/tenant-isolation-tests.md` (Invitation tests) |
-| `workspace-audit-row-security.sql` | `verify-workspace-audit.sql`, the embedded resource names, `WorkspaceDirectorySchema`, append-only grants in `DatabasePreparationQueries`, policy counts in `upgrade-verify.sh` and `docs/tenant-isolation-tests.md` |
-| Ownership checks or public application tables | Update the explicit public table list in `owner-transfer.sql`, the inventory checks in `owner-transfer-verify.sh` and `docs/owner-transfer.md` |
-| Owner preparation or migrations | AppHost run and publish connections, `RuntimeDatabaseVerifier`, `docs/before-you-ship.md` and `upgrade-verify.sh`. Forced row security makes unscoped owner data migrations fail. |
+| `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the runtime contract in `verify-workspace-directory.sql`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
+| `workspace-invitation-row-security.sql` (policy names, settings or version) | `verify-workspace-invitations.sql`, the managed policy list and marker in `expired-invitation-cleanup.sql` and `docs/expired-invitation-cleanup.md`, the `app.invitation_owner` and `app.invitation` keys in `DirectoryTransaction`, the embedded resource names, `WorkspaceDirectorySchema.InvitationPolicies`, `docs/tenant-isolation-tests.md` (Invitation tests) |
+| `workspace-audit-row-security.sql` | `verify-workspace-audit.sql`, the embedded resource names, `WorkspaceDirectorySchema`, append-only grants in `DatabasePreparationQueries`, `docs/tenant-isolation-tests.md` |
+| Ownership checks or public application tables | Update the explicit public table list in `owner-transfer.sql`, `docs/owner-transfer.md` |
+| Owner preparation or migrations | AppHost run and publish connections, `RuntimeDatabaseVerifier`, `docs/before-you-ship.md`. Forced row security makes unscoped owner data migrations fail. |
 | `CorsOptions` (allowed origins) | `ALLOWED_ORIGINS` for the frontend proxy: a separate list with the same purpose |
 
 ## Frontend only, not type-checked
@@ -85,8 +85,17 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `TurnstileWidget.svelte` or any new third-party origin | `script-src` and `frame-src` in `src/frontend/vite.config.ts` (blocked only at runtime) |
 | `#lib/config/routes.ts` (new protected path) | `Disallow` list in `src/frontend/src/routes/robots.txt/+server.ts` (nothing references it) |
 | `#lib/utils/navigation-focus.ts` | A new layout or error page needs exactly one `MAIN_CONTENT_ID` target with `tabindex="-1"`; `base.css` repeats the id as `#main-content` |
-| `#lib/utils/form-draft.ts` | Never list contact details or secrets in `fields`. Drop `removeLegacyFormDrafts` and its call in the root `+layout.svelte` a few releases after #624 |
+| `#lib/utils/form-draft.ts` | Never list contact details or secrets in `fields`. Drop `removeLegacyFormDrafts` and its call in the root `+layout.svelte` once legacy drafts have expired |
 | `#lib/utils/form-recovery.ts` | A new flow in which the user ends the session must call `clearAllFormEdits`; a new form keeps contact details and access changes out of `session` |
+
+<!-- {INIT_TEMPLATE} -->
+
+### Template checks
+
+- Password rules, ports and workspace preparation affect `init.sh`, `init.ps1`, `.init/overlay/`, `docs/initialization.md` and `.github/workflows/init-scripts.yml`. Keep both scripts in sync. Update `.init/cleanup.txt` for template-only files including dated sessions, captures and overlay sources.
+- Check the init workflow paths filter for PostgreSQL fixture moves. Update policy counts, versions and owner setup in `upgrade-verify.sh` for schema or row policy changes and the inventory in `owner-transfer-verify.sh` for ownership changes. Both live in `.claude/skills/init-verify/scripts/`.
+
+<!-- {INIT_END} -->
 
 ## Code to docs
 

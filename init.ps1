@@ -142,20 +142,9 @@ $script:StepExitCodes = @{
     build = 7; migration = 8; tests = 9; verify = 10; cleanup = 5; commit = 11
 }
 
-# Removed by step 12 (section 10.1). Kind: file, dir or sessions (docs/sessions/2*.md).
-# Mirrored by the template-identity job in .github/workflows/init-scripts.yml.
-$script:CleanupItems = @(
-    @{ Path = 'init.sh'; Kind = 'file'; Required = $true },
-    @{ Path = 'init.ps1'; Kind = 'file'; Required = $true },
-    @{ Path = '.init'; Kind = 'dir'; Required = $true },
-    @{ Path = 'docs/initialization.md'; Kind = 'file'; Required = $false },
-    @{ Path = 'docs/sessions'; Kind = 'sessions'; Required = $false },
-    @{ Path = 'docs/sessions/assets'; Kind = 'dir'; Required = $false },
-    @{ Path = '.claude/skills/init-verify'; Kind = 'dir'; Required = $false },
-    @{ Path = '.github/workflows/claude.yml'; Kind = 'file'; Required = $false },
-    @{ Path = '.github/workflows/claude-code-review.yml'; Kind = 'file'; Required = $false },
-    @{ Path = '.github/workflows/init-scripts.yml'; Kind = 'file'; Required = $false }
-)
+# One literal list drives the dry run, verification exclusions and step 12.
+$script:CleanupList = '.init/cleanup.txt'
+$script:CleanupPaths = New-Object 'System.Collections.Generic.List[string]'
 
 $script:GnuFlagMap = @(
     @('--name', '-Name'), @('--port', '-Port'), @('--email', '-Email'), @('--password', '-Password'),
@@ -749,6 +738,17 @@ function Edit-ProjectFile {
         catch [System.Text.DecoderFallbackException] { $problems.Add("${rel}: not valid UTF-8, cannot rewrite safely"); continue }
         catch { $problems.Add(('{0}: {1}' -f $rel, $_.Exception.Message)); continue }
         $text = $doc.Text
+        if ($DropLineTokens.Count -gt 0 -and ($text.Contains('{INIT_TEMPLATE}') -or $text.Contains('{INIT_END}'))) {
+            $inside = $false
+            $balanced = $true
+            foreach ($marker in [regex]::Matches($text, '(?m)^<!-- \{INIT_(TEMPLATE|END)\} -->[ \t]*\r?$')) {
+                $opens = $marker.Groups[1].Value -ceq 'TEMPLATE'
+                if ($opens -eq $inside) { $balanced = $false; break }
+                $inside = $opens
+            }
+            if ($inside -or -not $balanced) { $problems.Add("${rel}: unbalanced template markers"); continue }
+            $text = [regex]::Replace($text, '(?ms)^<!-- \{INIT_TEMPLATE\} -->[ \t]*\r?\n.*?^<!-- \{INIT_END\} -->[ \t]*(?:\r?\n|\z)', '')
+        }
         # Removes each whole line holding the token with its line ending, as sed's d does.
         foreach ($token in $DropLineTokens) { $text = [regex]::Replace($text, '(?m)^[^\r\n]*' + [regex]::Escape($token) + '[^\r\n]*(\r?\n|\z)', '') }
         foreach ($pair in $Pairs) { $text = $text.Replace([string]$pair[0], [string]$pair[1]) }
@@ -790,71 +790,48 @@ function Get-RenamePlan {
     return , $list
 }
 
-function Test-CleanupPath {
-    param([string]$Rel)
-    foreach ($item in $script:CleanupItems) {
-        $p = $item.Path
-        switch ($item.Kind) {
-            'file' { if ($Rel -ceq $p) { return $true } }
-            'dir' { if ($Rel -ceq $p -or $Rel.StartsWith($p + '/', [System.StringComparison]::Ordinal)) { return $true } }
-            'sessions' {
-                if ($Rel.StartsWith($p + '/', [System.StringComparison]::Ordinal)) {
-                    $rest = $Rel.Substring($p.Length + 1)
-                    if ($rest.IndexOf('/') -lt 0 -and $rest.StartsWith('2', [System.StringComparison]::Ordinal) -and $rest.EndsWith('.md', [System.StringComparison]::Ordinal)) { return $true }
-                }
-            }
+function Initialize-Cleanup {
+    $script:CleanupPaths.Clear()
+    if (-not (Test-InsideProjectPath $script:CleanupList)) { return $false }
+    foreach ($rel in (Get-RemoveList $script:CleanupList)) {
+        if (-not (Test-InsideProjectPath $rel)) { return $false }
+        if ($rel.StartsWith('.init/overlay/', [StringComparison]::Ordinal)) {
+            if (-not (Test-InsideProjectPath $rel.Substring('.init/overlay/'.Length))) { return $false }
         }
+        elseif ($rel -cmatch '^(docs/design/|docs/sessions/|docs/initialization\.md$|\.claude/skills/init-verify/|\.github/workflows/)') {
+            if (-not (Test-RepoFile $rel)) { continue }
+        }
+        elseif ($rel -cnotmatch '^(init\.sh$|init\.ps1$|\.init/)') { return $false }
+        if (-not (Test-RepoFile $rel)) { return $false }
+        $script:CleanupPaths.Add($rel)
     }
-    return $false
-}
-
-function Get-SessionDoc {
-    $result = New-Object 'System.Collections.Generic.List[string]'
-    $dir = Get-FullPath 'docs/sessions'
-    if (-not [System.IO.Directory]::Exists($dir)) { return , $result }
-    $names = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($f in (New-Object System.IO.DirectoryInfo($dir)).GetFiles()) {
-        if ($f.Name.StartsWith('2', [System.StringComparison]::Ordinal) -and $f.Name.EndsWith('.md', [System.StringComparison]::Ordinal)) { $names.Add($f.Name) }
+    foreach ($required in 'init.sh', 'init.ps1', $script:CleanupList, '.init/remove.txt', '.init/overlay/README.md') {
+        if (-not $script:CleanupPaths.Contains($required)) { return $false }
     }
-    $arr = $names.ToArray()
-    [Array]::Sort($arr, [System.StringComparer]::Ordinal)
-    foreach ($n in $arr) { $result.Add('docs/sessions/' + $n) }
-    return , $result
+    return $true
 }
 
 function Get-OverlayFile {
     $result = New-Object 'System.Collections.Generic.List[string]'
-    $root = Get-FullPath '.init/overlay'
-    if (-not [System.IO.Directory]::Exists($root)) { return , $result }
-    $stack = New-Object 'System.Collections.Generic.Stack[string]'
-    $stack.Push('')
-    $found = New-Object 'System.Collections.Generic.List[string]'
-    while ($stack.Count -gt 0) {
-        $rel = $stack.Pop()
-        $full = $root
-        if ($rel) { $full = [System.IO.Path]::Combine($root, $rel.Replace('/', [string][System.IO.Path]::DirectorySeparatorChar)) }
-        foreach ($entry in (New-Object System.IO.DirectoryInfo($full)).GetFileSystemInfos()) {
-            $childRel = $entry.Name
-            if ($rel) { $childRel = $rel + '/' + $entry.Name }
-            if ($entry -is [System.IO.DirectoryInfo]) {
-                if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { $stack.Push($childRel) }
-            }
-            else { $found.Add($childRel) }
+    foreach ($rel in $script:CleanupPaths) {
+        if ($rel.StartsWith('.init/overlay/', [StringComparison]::Ordinal)) {
+            $result.Add($rel.Substring('.init/overlay/'.Length))
         }
     }
-    $arr = $found.ToArray()
-    [Array]::Sort($arr, [System.StringComparer]::Ordinal)
-    foreach ($a in $arr) { $result.Add($a) }
     return , $result
 }
 
-# A .init/remove.txt entry must be relative, without '..' segments, and resolve
-# to a path strictly inside the project folder (same refusal as init.sh).
+# Refuse links and junctions in every component, including overlay targets.
 function Test-InsideProjectPath {
     param([string]$Rel)
-    $p = $Rel.Replace('\', '/')
-    if ($p.StartsWith('/', [System.StringComparison]::Ordinal) -or $p -match '^[A-Za-z]:' -or [System.IO.Path]::IsPathRooted($Rel)) { return $false }
-    if (@($p -split '/') -contains '..') { return $false }
+    if ($Rel -match '[:\\]' -or [System.IO.Path]::IsPathRooted($Rel)) { return $false }
+    $current = $script:RepoRoot
+    foreach ($part in ($Rel -split '/')) {
+        if ($part -in '', '.', '..') { return $false }
+        $current = [IO.Path]::Combine($current, $part)
+        $entry = New-Object System.IO.FileInfo($current)
+        if ([int]$entry.Attributes -ne -1 -and ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    }
     $sep = [string][System.IO.Path]::DirectorySeparatorChar
     $root = $script:RepoRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar) + $sep
     $full = [System.IO.Path]::GetFullPath((Get-FullPath $Rel))
@@ -864,8 +841,9 @@ function Test-InsideProjectPath {
 }
 
 function Get-RemoveList {
+    param([string]$ListPath = '.init/remove.txt')
     $result = New-Object 'System.Collections.Generic.List[string]'
-    $path = Get-FullPath '.init/remove.txt'
+    $path = Get-FullPath $ListPath
     if (-not [System.IO.File]::Exists($path)) { return , $result }
     $text = [System.IO.File]::ReadAllText($path)
     foreach ($line in ($text -split "`n")) {
@@ -876,23 +854,6 @@ function Get-RemoveList {
         $result.Add($l)
     }
     return , $result
-}
-
-# Display list for "Clean up": existing optional items, required items always.
-function Get-CleanupDisplay {
-    $items = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($item in $script:CleanupItems) {
-        switch ($item.Kind) {
-            'file' { if ($item.Required -or (Test-RepoFile $item.Path)) { $items.Add($item.Path) } }
-            'dir' { if ($item.Required -or (Test-RepoDir $item.Path)) { $items.Add($item.Path + '/') } }
-            'sessions' {
-                $docs = Get-SessionDoc
-                if ($script:Opt.DryRun) { foreach ($f in $docs) { $items.Add($f) } }
-                elseif ($docs.Count -gt 0) { $items.Add(('{0}/2*.md ({1} files)' -f $item.Path, $docs.Count)) }
-            }
-        }
-    }
-    return , $items
 }
 
 # =============================================================================
@@ -1253,7 +1214,7 @@ function Test-TemplateLayout {
     $hasSlnx = Test-RepoFile 'src/backend/MyProject.slnx'
     $hasFrontend = Test-RepoDir 'src/frontend'
     $hasPlaceholders = Get-PlaceholderHostState
-    $hasInit = Test-RepoDir '.init'
+    $hasInit = Test-RepoFile $script:CleanupList
     if ($hasSlnx -and $hasFrontend -and $hasPlaceholders) {
         Write-Row 'ok' 'NETrock template (src/backend/MyProject.slnx)'
         return $true
@@ -1694,7 +1655,7 @@ function Get-EditPlan {
     if (Test-StepPlanned 'rename') { $tokens = @('MyProject', 'myproject', '{INIT_') }
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     foreach ($f in (Find-TokenFile -Tokens $tokens -Tree $Tree)) {
-        if (-not (Test-CleanupPath $f)) { $null = $set.Add($f) }
+        if (-not ($script:CleanupPaths.Contains($f))) { $null = $set.Add($f) }
     }
     foreach ($f in (Get-OverlayFile)) { $null = $set.Add($f) }
     $arr = New-Object string[] $set.Count
@@ -1765,7 +1726,8 @@ function Write-Plan {
     if ($script:Opt.DryRun) {
         foreach ($e in $edits) { Write-Host ('              ' + $e) }
     }
-    Write-LabelList 'Clean up' (Get-CleanupDisplay)
+    if ($script:Opt.DryRun) { Write-LabelList 'Clean up' $script:CleanupPaths }
+    else { Write-Host ('  Clean up    {0} template files (see {1})' -f $script:CleanupPaths.Count, $script:CleanupList) }
 }
 
 # =============================================================================
@@ -2175,6 +2137,10 @@ function Invoke-IdentityStep {
     $overlayRoot = Get-FullPath '.init/overlay'
     if (-not (Test-RepoDir '.init/overlay')) { $problems.Add('.init/overlay: not found') }
     foreach ($rel in (Get-OverlayFile)) {
+        if (-not (Test-InsideProjectPath ".init/overlay/$rel") -or -not (Test-InsideProjectPath $rel)) {
+            $problems.Add(('{0}: unsafe overlay path' -f $rel))
+            continue
+        }
         $src = [System.IO.Path]::Combine($overlayRoot, $rel.Replace('/', [string][System.IO.Path]::DirectorySeparatorChar))
         $dst = Get-FullPath $rel
         try {
@@ -2189,14 +2155,7 @@ function Invoke-IdentityStep {
         if (-not (Test-InsideProjectPath $rel)) { $problems.Add(('{0}: not a path inside the project' -f $rel)); continue }
         $full = Get-FullPath $rel
         try {
-            # Files and links only, like rm -f in init.sh: a directory entry is a problem, never a recursive delete.
             if ([System.IO.File]::Exists($full)) { [System.IO.File]::Delete($full); Write-InitLog ('remove ' + $rel) }
-            elseif ([System.IO.Directory]::Exists($full)) {
-                $attributes = (New-Object System.IO.DirectoryInfo($full)).Attributes
-                if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { $problems.Add(('{0}: is a directory, only files can be removed' -f $rel)); continue }
-                [System.IO.Directory]::Delete($full, $false)
-                Write-InitLog ('remove ' + $rel)
-            }
             else { $problems.Add(('{0}: listed in .init/remove.txt but not found' -f $rel)) }
         }
         catch { $problems.Add(('{0}: {1}' -f $rel, $_.Exception.Message)) }
@@ -2275,7 +2234,7 @@ function Invoke-ConfigureStep {
     $keep = '{INIT_IF_SINGLE}'
     $drop = '{INIT_IF_MULTIPLE}'
     if ($script:Workspaces -eq 'multiple') { $keep = '{INIT_IF_MULTIPLE}'; $drop = '{INIT_IF_SINGLE}' }
-    $pairs = @(, @($keep, '')) + $pairs
+    $pairs = @(@("<!-- $keep -->", ''), @($keep, '')) + $pairs
     $files = Find-TokenFile -Tokens @('{INIT_')
     if ($script:ScanFailed) { $script:StepFailure = Get-ProblemFailure @('searching the files failed (see the log)'); return }
     $problems = Edit-ProjectFile -Files $files -Pairs $pairs -DropLineTokens @($drop)
@@ -2316,21 +2275,6 @@ function Invoke-BuildStep {
 }
 
 function Invoke-MigrationStep {
-    $migRel = 'src/backend/{0}.Infrastructure/Persistence/Migrations' -f $script:ProjectName
-    $migFull = Get-FullPath $migRel
-    if ([System.IO.Directory]::Exists($migFull)) {
-        try {
-            foreach ($entry in (New-Object System.IO.DirectoryInfo($migFull)).GetFileSystemInfos()) {
-                # A link entry is deleted as a link, never followed (as rm -rf in init.sh).
-                Invoke-LinkSafeDelete -Entry $entry
-                Write-InitLog ('remove {0}/{1}' -f $migRel, $entry.Name)
-            }
-        }
-        catch {
-            $script:StepFailure = Get-ProblemFailure @(('{0}: {1}' -f $migRel, $_.Exception.Message))
-            return
-        }
-    }
     $n = $script:ProjectName
     $efArgs = 'ef migrations add Initial --project src/backend/{0}.Infrastructure --startup-project src/backend/{0}.WebApi --output-dir Persistence/Migrations --configuration Release --no-build' -f $n
     $null = Invoke-CommandSequence @(, @('dotnet', $efArgs, $script:DotnetEnvironment))
@@ -2355,7 +2299,7 @@ function Invoke-VerifyStep {
     $found = Find-TokenFile -Tokens $tokens -Tree $tree
     $scanFailed = $script:ScanFailed
     foreach ($rel in $found) {
-        if (Test-CleanupPath $rel) { continue }
+        if ($script:CleanupPaths.Contains($rel)) { continue }
         $full = Get-FullPath $rel
         $text = $null
         try { $text = $script:Latin1.GetString([System.IO.File]::ReadAllBytes($full)) }
@@ -2382,7 +2326,7 @@ function Invoke-VerifyStep {
     }
     if ($checkPascal -or $checkLower) {
         foreach ($p in (@($tree.Files) + @($tree.Dirs))) {
-            if (Test-CleanupPath $p) { continue }
+            if ($script:CleanupPaths.Contains($p)) { continue }
             $base = Get-BaseName $p
             if (($checkPascal -and (Test-ContainsOrdinal $base 'MyProject')) -or ($checkLower -and (Test-ContainsOrdinal $base 'myproject'))) {
                 if (-not $stale.Contains($p)) { $stale.Add($p) }
@@ -2427,44 +2371,28 @@ function Invoke-SelfDelete {
 
 function Invoke-CleanupStep {
     $problems = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($item in $script:CleanupItems) {
-        $rel = $item.Path
+    $guard = Get-DestructiveGuardError
+    if ($null -ne $guard) { $script:StepFailure = Get-ProblemFailure @($guard); return }
+    foreach ($rel in $script:CleanupPaths) {
         $full = Get-FullPath $rel
         try {
-            switch ($item.Kind) {
-                'file' {
-                    if (-not [System.IO.File]::Exists($full)) {
-                        if ($item.Required) { $problems.Add(('{0}: not found' -f $rel)) } else { Write-InitLog ('skip {0} (not found)' -f $rel) }
-                        break
-                    }
-                    if ($rel -ceq 'init.ps1') {
-                        if (Invoke-SelfDelete -Full $full) { Write-InitLog 'remove init.ps1' }
-                        else { Invoke-Ps1DeleteFallback -Full $full }
-                        break
-                    }
-                    [System.IO.File]::Delete($full)
-                    Write-InitLog ('remove ' + $rel)
-                }
-                'dir' {
-                    # A junction or directory symlink counts as not found, as in init.sh.
-                    # Links nested inside are deleted as links (Invoke-LinkSafeDelete).
-                    $isDir = [System.IO.Directory]::Exists($full)
-                    if ($isDir -and ((New-Object System.IO.DirectoryInfo($full)).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $isDir = $false }
-                    if (-not $isDir) {
-                        if ($item.Required) { $problems.Add(('{0}/: not found' -f $rel)) } else { Write-InitLog ('skip {0}/ (not found)' -f $rel) }
-                        break
-                    }
-                    $guard = Get-DestructiveGuardError
-                    if ($null -ne $guard) { $problems.Add(('{0}/: not removed, {1}' -f $rel, $guard)); break }
-                    Invoke-LinkSafeDelete -Entry (New-Object System.IO.DirectoryInfo($full))
-                    Write-InitLog ('remove {0}/' -f $rel)
-                }
-                'sessions' {
-                    foreach ($doc in (Get-SessionDoc)) {
-                        [System.IO.File]::Delete((Get-FullPath $doc))
-                        Write-InitLog ('remove ' + $doc)
-                    }
-                }
+            if (-not (Test-InsideProjectPath $rel) -or -not (Test-RepoFile $rel)) {
+                $problems.Add(('{0}: missing or unsafe template file' -f $rel))
+                continue
+            }
+            if ($rel -ceq 'init.ps1') {
+                if (Invoke-SelfDelete -Full $full) { Write-InitLog 'remove init.ps1' }
+                else { Invoke-Ps1DeleteFallback -Full $full }
+                continue
+            }
+            [System.IO.File]::Delete($full)
+            Write-InitLog ('remove ' + $rel)
+            # Never recursively remove a directory. Custom and ignored files stay.
+            $dir = $rel
+            while ($dir.Contains('/')) {
+                $dir = $dir.Substring(0, $dir.LastIndexOf('/'))
+                try { [IO.Directory]::Delete((Get-FullPath $dir), $false) }
+                catch { break } # Pruning empty parents is best effort.
             }
         }
         catch { $problems.Add(('{0}: {1}' -f $rel, $_.Exception.Message)) }
@@ -2747,6 +2675,16 @@ function Invoke-Preflight {
     $tree = Get-RepoTree
     $plan = Get-RenamePlan $tree
     if (Test-StepPlanned 'rename') { Test-RenameTarget $plan }
+    if (-not $script:Opt.NoMigration) {
+        $migrations = 'src/backend/MyProject.Infrastructure/Persistence/Migrations'
+        if (-not (Test-InsideProjectPath $migrations) -or
+            ((Test-RepoDir $migrations) -and [IO.Directory]::GetFiles((Get-FullPath $migrations), '*.cs').Length -gt 0)) {
+            Write-Row 'cross' "${migrations}: linked path or existing migrations. Use a fresh template or -NoMigration."
+        }
+    }
+    if (-not (Initialize-Cleanup)) {
+        Write-Row 'cross' '.init/cleanup.txt: missing or unsafe template files'
+    }
     Test-Port
     Write-Row 'ok' ('Dev superuser {0}' -f $script:SuperuserEmail) -LogText 'Dev superuser (redacted)'
     Write-Row 'ok' 'Dev superuser password meets the backend policy'
@@ -2798,7 +2736,6 @@ function Invoke-Main {
     Initialize-Value
     Initialize-Mode
     $pre = Invoke-Preflight
-
     $candidateLog = ''
     if (-not $script:Opt.DryRun) { $candidateLog = Get-LogCandidatePath }
     Write-Plan -RenamePlan $pre.Plan -Tree $pre.Tree -LogPath $candidateLog

@@ -21,6 +21,10 @@ For a stack layer, compare against the base branch instead of the default branch
 
 One per stack or major feature, not per PR: `docs/sessions/{YYYY-MM-DD}-{topic-slug}.md` following `docs/sessions/README.md`, committed last in the top PR as `docs: add session notes for {topic}`. A single small PR needs none. Session docs are immutable history: never rewrite old ones to match the current state.
 
+<!-- {INIT_TEMPLATE} -->
+List each new template session note and asset in `.init/cleanup.txt` so it stays out of generated apps.
+<!-- {INIT_END} -->
+
 ## Body
 
 Short and human readable. Long inventory-style bodies get rejected. Emojis sparingly (one per section lead at most).
@@ -36,7 +40,7 @@ The problem this solves, in two or three sentences.
 
 ## Heads-up
 - Anything a client or fork has to act on: response fields, new error codes, status codes, changed service signatures in fork code, i18n key renames.
-- Migrations existing projects must add (the template ships no migrations).
+- Required schema migrations and rollout order.
 - Unsigned commits, with SHAs.
 
 ## Tested

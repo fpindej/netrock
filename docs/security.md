@@ -11,13 +11,13 @@
 
 ## What You Still Own
 
-| Topic | What the template does |
+| Topic | Application behavior |
 |---|---|
 | Data Protection keys | Stores them **unencrypted** in `auth.DataProtectionKeys`. Encrypt them or restrict database read access: see [Data Protection key ring](#data-protection-key-ring). |
 | More than one API instance | Run one API instance. Additional instances multiply rate limits and can serve stale profile and OAuth settings. Drain old API instances during upgrades. See [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
-See the [assurance evidence and deployment gates](security-assurance.md) and [full production checklist](before-you-ship.md).
+See the [verification matrix and deployment gates](security-assurance.md) and [full production checklist](before-you-ship.md).
 
 ## Sign-in and Sessions
 
@@ -141,7 +141,7 @@ sequenceDiagram
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
 - Administration requires `platform.users.manage_2fa` to disable another account’s second factor. The caller must outrank that account. The change revokes its sessions and sends an email notification.
-- For an account with 2FA or any platform role, sign in before [linking an external provider](#oauth-flow). Later sign-ins through that link rely on the provider’s authentication policy and skip NETrock’s local second factor.
+- For an account with 2FA or any platform role, sign in before [linking an external provider](#oauth-flow). Later sign-ins through that link rely on the provider’s authentication policy and skip the application’s local second factor.
 - Peer recovery, opening or revoking diagnostics, provisioning, issuing or withdrawing a first-owner offer, suspension, resumption and offering ownership to a member require a local sign-in less than 15 minutes old. A password alone qualifies when two-factor authentication is off. A grant holder can still exit diagnostics, and an owner can withdraw their own transfer offer, from an older valid session.
 
 ## External Login (OAuth)
@@ -481,7 +481,7 @@ The API records its own counters on the `MyProject` meter, next to the built-in 
 - **Lockouts versus locked accounts.** The attempt that starts a lockout counts as a `wrong_password` or `wrong_code` failure and as one lockout. Later attempts against the locked account, including admin locks, count as `account_locked` failures and never as lockouts. A rising `account_locked` rate with flat lockouts means someone keeps trying a locked account.
 - **Low cardinality, no PII.** Every tag value comes from a closed enum or constant, and tests pin the sets above. `job_id` is the id of a registered `IRecurringJobDefinition`; an id that no definition matches (a job removed in a later deploy) is never recorded.
 - **Not covered.** Fire-and-forget jobs, such as email delivery, do not run through the recurring job dispatcher and record nothing. Two-factor setup and disable failures are not counted.
-- **Frozen names.** Dashboards and alerts query the instrument names, tag keys and values, so treat them as a contract. `init.sh` renames the `MyProject`/`myproject` prefix with the rest of the project.
+- **Frozen names.** Dashboards and alerts query the instrument names, tag keys and values, so treat them as a contract. Preserve the `MyProject`/`myproject` prefixes.
 
 ### Multitenancy seam
 
@@ -494,7 +494,7 @@ Platform and workspace authority are resolved independently. See [Multitenancy](
 | `IRoleAuthorityResolver` | Joins platform role assignments by ID for the account API, hierarchy checks and global administration. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
 | Escalation guards | `PermissionEscalationGuard` (grant only what you hold); the user assignment rule in `UserAssignmentAuthority` (act only on users you outrank, assign only roles below you whose permissions you hold), which `AdminService` enforces on every user mutation; the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
-| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`), the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`), what the caller may do with one user's roles and account (`GET /api/v1/admin/users/{id}/role-assignment`) and where the caller may move a role (`GET /api/v1/admin/roles/{id}/placements`). Read-only projections of `RoleManageAuthority`, `UserAssignmentAuthority`, `RoleRankRules` and `RolePlacementCalculator` over the resolver's authority (the caller's and the user's) in the current scope, never a separate rule. The role catalog they list comes from one loader, `RoleCatalogReader`, the one place its tenant filter goes; role detail and the role and user mutations load roles themselves, except the role move, which reads the whole catalog through the same loader ([workspace administration](multitenancy.md#roadmap), #595). |
+| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`), the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`), what the caller may do with one user's roles and account (`GET /api/v1/admin/users/{id}/role-assignment`) and where the caller may move a role (`GET /api/v1/admin/roles/{id}/placements`). Read-only projections of `RoleManageAuthority`, `UserAssignmentAuthority`, `RoleRankRules` and `RolePlacementCalculator` over the resolver's authority (the caller's and the user's) in the current scope, never a separate rule. The role catalog they list comes from one loader, `RoleCatalogReader`, the one place its tenant filter goes; role detail and the role and user mutations load roles themselves, except the role move, which reads the whole catalog through the same loader ([workspace administration](multitenancy.md#where-to-manage-access)). |
 | `IPlatformOperatorGuard` | Deletion, role removal and administrative lock must leave a confirmed operator without an invitation or administrative lock. Each transaction locks `auth.AdministrativeLocks` before reading a snapshot. Every lock wait in it is bounded to 5 seconds, after which the request fails with a retryable 409 and changes nothing. Failed-login throttling never writes that table. Ordinary unlock requires a higher rank and `platform.users.manage` and cannot recover an administratively locked operator. An unreconciled operator lockout beyond the configured automatic throttle also blocks ordinary unlock. Complete offline reconciliation first. |
 | `AccountDeletion` and `AccountMembershipGuard` | Self-delete and admin delete refuse a workspace owner until ownership is transferred, and remove the account's other memberships in the same serializable transaction. The deletion audit event is mandatory. A failed insert rolls back deletion, and retries verify the event ID to distinguish a lost commit response from a different request deleting the account. |
 | `PermissionEvaluator` | Whether held claims cover a required permission, honoring the wildcard. |

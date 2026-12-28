@@ -1,6 +1,6 @@
 # Workspace boundaries
 
-**Workspace isolation in NETrock.** See the [isolation tests](tenant-isolation-tests.md) and [upgrade from v2.6.3](workspace-cutover.md).
+**Workspace isolation in MyProject.** See the [isolation tests](tenant-isolation-tests.md) and [upgrade from v2.6.3](workspace-cutover.md).
 
 A workspace is a tenant. A person signs into one account and can belong to several workspaces. Treat workspace selection as part of the operation the person intended. Treat membership as a separate fact that the server verifies.
 
@@ -165,7 +165,7 @@ Unscoped chat and history routes have been removed. Platform connection tests us
 
 ## Upgrade and release gate
 
-1. Rehearse on disposable copies of fresh and populated v2.6.3 applications. Inventory custom data, memberships, media, grants, history and jobs. Require an explicit verified owner map. Stop on ambiguous ownership. Generate the migration in the initialized project. The template ships no application migrations.
+1. Rehearse on disposable copies of fresh and populated v2.6.3 applications. Inventory custom data, memberships, media, grants, history and jobs. Require an explicit verified owner map. Stop on ambiguous ownership. Generate the migration against the application’s existing snapshot and preserve its migration history.
 2. Report counts, removed admin operations, token contract changes and permission differences in a dry run. Verify external clients have migrated. Verify restore from backups including protected key material. Stop writers, drain queues and inspect delayed retries. Reject legacy envelopes without scope. Repeat the inventory under maintenance.
 3. Backfill, verify access and enforce constraints before enabling scoped traffic. Invalidate old access and refresh sessions. Reject mixed software versions. Keep the installation offline on failure. Restore the consistent backup and old version before reopening. After new writes, reconcile them before any rollback.
 4. Verify the [isolation matrix](tenant-isolation-tests.md), migration drift, query plans, all client contracts and independent integrated review. Publish compatibility notes and recovery instructions. Track progress on [the project board](https://github.com/users/fpindej/projects/5).

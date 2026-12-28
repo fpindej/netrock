@@ -75,7 +75,13 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 - `IBaseEntityRepository<T>` (soft-delete filter, open generic) unless a custom repo is needed; never expose `IQueryable` across layers; `IReadOnlyList<T>` on public interfaces; no string interpolation in LINQ/SQL.
 - Roles and default permissions are seeded declaratively from `AppRoles.Definitions` (`SeedRolesAsync`, idempotent; built-in ranks converge on startup). Detect drift first and open a transaction only for a real change: the API test host seeds an InMemory database, which throws on transactions. No DB check constraint on `Roles.Scope` - startup convergence instead, because constraints break initialized databases.
 - A transaction on `MyProjectDbContext` runs inside `CreateExecutionStrategy().ExecuteAsync`. Every retry clears the change tracker and reloads or recreates its entities; the commit takes `CancellationToken.None`. A commit can succeed and still report failure, so a retry first checks whether the change is already saved, unless repeating it is harmless. Tokens, email and best-effort `LogAsync` events follow the commit.
-- The template ships no migrations (`init.sh` creates `Initial`). A template schema change commits none; say "existing projects need a migration" in the PR Heads-up, release Upgrade notes and `docs/before-you-ship.md`. Derived projects: `dotnet tool restore`, then `dotnet ef migrations add {Name} --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations`. Run the one-shot owner command before startup. The local AppHost runs it automatically. Migrations fail on statements that would filter rows under forced row security. Run scoped data maintenance separately and verify affected row counts.
+<!-- {INIT_TEMPLATE} -->
+
+- The template ships no migrations (`init.sh` creates `Initial`). A template schema change commits none; say "existing projects need a migration" in the PR Heads-up, release Upgrade notes and `docs/before-you-ship.md`.
+
+<!-- {INIT_END} -->
+
+- In an initialized application, commit migrations with schema changes. Run `dotnet tool restore`, then `dotnet ef migrations add {Name} --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations`. Run the one-shot owner command before startup. The local AppHost runs it automatically. Migrations fail on statements that would filter rows under forced row security. Run scoped data maintenance separately and verify affected row counts.
 
 ## Tests
 

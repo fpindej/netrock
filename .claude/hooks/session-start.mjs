@@ -40,7 +40,7 @@ const checks = [
     ok('dotnet', ['tool', 'run', 'dotnet-ef', '--version'], root),
     'dotnet-ef not restored (local manifest .config/dotnet-tools.json) - run: dotnet tool restore',
   ],
-  [ok('docker', ['info'], root), 'Docker not running - start Docker (Aspire and init-verify need it).'],
+  [ok('docker', ['info'], root), 'Docker not running - start Docker (Aspire and PostgreSQL tests need it).'],
 ];
 
 const results = await Promise.all(checks.map(([check]) => check));
