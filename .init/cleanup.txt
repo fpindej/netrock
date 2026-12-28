@@ -169,6 +169,9 @@ docs/sessions/2026-12-26-appearance.md
 docs/sessions/2026-12-26-audit-log.md
 docs/sessions/2026-12-27-security-assurance.md
 docs/sessions/2026-12-27-workspace-release.md
+docs/sessions/2026-12-28-workspace-funding.md
+docs/sessions/assets/2026-12-28-workspace-funding/funding-owner-1440.png
+docs/sessions/assets/2026-12-28-workspace-funding/funding-owner-320.png
 docs/sessions/2026-12-28-workspace-hierarchy.md
 docs/sessions/assets/2026-08-25-auth-shell-polish/login-1024-dark.png
 docs/sessions/assets/2026-08-25-auth-shell-polish/login-1024-light.png

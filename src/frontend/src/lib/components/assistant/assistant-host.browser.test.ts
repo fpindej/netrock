@@ -61,6 +61,7 @@ const status: AssistantStatus = {
 	provider: 'Gateway',
 	model: 'Atlas',
 	models: { Gateway: ['Atlas'] },
+	platformKeyRevisions: { Gateway: '00000000-0000-0000-0000-000000000001' },
 	usedToday: 0,
 	userLimit: 20,
 	sharedLimitReached: false,

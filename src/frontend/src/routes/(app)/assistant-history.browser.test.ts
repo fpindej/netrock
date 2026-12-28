@@ -8,6 +8,7 @@ import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import type { AssistantConversation, AssistantStatus, User } from '#lib/types';
 import { workspace as scope } from '../../lib/components/assistant/test-fixtures/workspace';
+import { AssistantHelp } from '#lib/components/assistant';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
 
@@ -43,6 +44,12 @@ const status: AssistantStatus = {
 	provider: 'Anthropic',
 	model: 'Sonnet',
 	models: { Anthropic: ['Sonnet'], Gateway: ['Atlas'] },
+	platformKeyRevisions: {
+		Gateway: '00000000-0000-0000-0000-000000000001',
+		Anthropic: '00000000-0000-0000-0000-000000000005'
+	},
+	workspaceModels: { Gateway: ['Atlas'] },
+	workspaceKeyRevisions: { Gateway: '00000000-0000-0000-0000-000000000004' },
 	personalModels: { Gateway: ['Atlas'] },
 	historyEnabled: true,
 	sharedLimitReached: false,
@@ -81,7 +88,13 @@ function chat(title: string, index: number): AssistantConversation {
 		turnCount: 1,
 		model: 'Atlas',
 		provider: 'Gateway',
-		personal: true,
+		personal: index !== 1,
+		...(index === 1
+			? {
+					fundingSource: 'Workspace' as const,
+					credentialRevision: '00000000-0000-0000-0000-000000000009'
+				}
+			: {}),
 		turns: [
 			{
 				question: 'How do I protect my account?',
@@ -246,7 +259,8 @@ it('creates a saved chat, selects a personal source and pins it after the first 
 				question: 'Where do I set up 2FA?',
 				provider: 'Gateway',
 				model: 'Atlas',
-				personalKeyRevision: revision,
+				fundingSource: 'Personal',
+				credentialRevision: revision,
 				conversationId: emptyChat.id
 			}
 		})
@@ -263,9 +277,111 @@ it('creates a saved chat, selects a personal source and pins it after the first 
 	await ask('Which page has my settings?');
 	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(3));
 	const body = client.POST.mock.calls[2]![1].body;
-	expect(body).toMatchObject({ expectedMembershipId, model: 'Atlas', provider: 'Gateway' });
+	expect(body).toMatchObject({
+		expectedMembershipId,
+		model: 'Atlas',
+		provider: 'Gateway',
+		fundingSource: 'Platform',
+		credentialRevision: status.platformKeyRevisions!.Gateway
+	});
 	expect(body).not.toHaveProperty('personalKeyRevision');
 	expect(body).not.toHaveProperty('conversationId');
+});
+
+it('requires a payer and submits the exact selected workspace key', async () => {
+	const { screen, model, ask } = await show();
+	await ask('Who pays?');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_chat_no_model());
+	expect(client.POST).not.toHaveBeenCalled();
+	await model.selectOptions(
+		screen.getByRole('option', { name: 'Workspace key · Gateway / Atlas' })
+	);
+	await ask('How can I sign in?');
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	expect(client.POST).toHaveBeenCalledOnce();
+	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+		expectedMembershipId,
+		fundingSource: 'Workspace',
+		model: 'Atlas',
+		provider: 'Gateway',
+		credentialRevision: status.workspaceKeyRevisions!.Gateway
+	});
+});
+
+it('requires explicit consent once to resume a workspace chat after a rotation', async () => {
+	const { screen, chats, model, button, ask } = await show();
+	await chats.click();
+	await screen.getByText('Recent sign-ins', { exact: true }).click();
+	await expect.element(model).toBeDisabled();
+	await ask('Check access');
+	expect(client.POST).not.toHaveBeenCalled();
+	await button('Use current key').click();
+	await ask('First question');
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+		fundingSource: 'Workspace',
+		provider: 'Gateway',
+		model: 'Atlas',
+		previousCredentialRevision: '00000000-0000-0000-0000-000000000009',
+		credentialRevision: status.workspaceKeyRevisions!.Gateway
+	});
+	await expect.element(screen.getByLabelText(m.assistant_help_questionLabel())).toHaveValue('');
+	await ask('Second question');
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
+	expect(client.POST.mock.calls[1]![1].body).not.toHaveProperty('previousCredentialRevision');
+});
+
+it('asks again if the workspace key changes after a reply and again before sending', async () => {
+	fixture();
+	const screen = await render(AssistantHelp, { workspace: scope, status });
+	const button = (name: string) => screen.getByRole('button', { name, exact: true });
+	const composer = screen.getByLabelText(m.assistant_help_questionLabel());
+	const rotate = (Gateway: string) =>
+		screen.rerender({ status: { ...status, workspaceKeyRevisions: { Gateway } } });
+	await button(m.assistant_chat_history()).click();
+	await screen.getByText('Recent sign-ins', { exact: true }).click();
+	await button('Use current key').click();
+	await composer.fill('First question');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(composer).toHaveValue('');
+
+	await rotate('00000000-0000-0000-0000-000000000007');
+	await button('Use current key').click();
+	const latest = '00000000-0000-0000-0000-000000000008';
+	await rotate(latest);
+	await composer.fill('Second question');
+	await userEvent.keyboard('{Enter}');
+	expect(client.POST).toHaveBeenCalledOnce();
+	await button('Use current key').click();
+	await composer.click();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(composer).toHaveValue('');
+	expect(client.POST).toHaveBeenCalledTimes(2);
+	expect(client.POST.mock.calls[1]![1].body).toMatchObject({
+		fundingSource: 'Workspace',
+		previousCredentialRevision: status.workspaceKeyRevisions!.Gateway,
+		credentialRevision: latest
+	});
+});
+
+it('does not retry a cancelled credential change before reloading the saved chat', async () => {
+	const { screen, chats, button, ask } = await show();
+	await chats.click();
+	await screen.getByText('Recent sign-ins', { exact: true }).click();
+	await button('Use current key').click();
+	client.POST.mockImplementationOnce(
+		(_path: string, init: { signal: AbortSignal }) =>
+			new Promise((_resolve, reject) =>
+				init.signal.addEventListener('abort', () => reject(init.signal.reason))
+			)
+	);
+	await ask('Check access');
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+	await button('Cancel').click();
+	await expect.element(screen.getByText(m.assistant_chat_reopen())).toBeVisible();
+	await expect.element(button('Try again')).not.toBeInTheDocument();
+	await ask('Check access');
+	expect(client.POST).toHaveBeenCalledOnce();
 });
 
 it('renames and reopens a chat, then clears the active transcript only on confirmed deletion', async () => {
@@ -307,7 +423,9 @@ it('does not silently use the same deployment model when a personal key is missi
 	await expect.element(screen.getByText(answer)).toBeVisible();
 	await expect.element(model).toBeDisabled();
 	await ask('What else should I check?');
-	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_chat_no_model());
+	await expect
+		.element(screen.getByRole('alert'))
+		.toHaveTextContent(m.assistant_chat_connectionUnavailable());
 	expect(client.POST).not.toHaveBeenCalled();
 });
 
@@ -389,6 +507,11 @@ it('keeps the answer and composer reachable in a short landscape workspace', asy
 	await input.fill('a'.repeat(850));
 	const transcript = document.getElementById('assistant-help-hint')!.parentElement!;
 	expect(transcript.clientHeight).toBeGreaterThanOrEqual(160);
+	await screen
+		.getByLabelText(m.admin_assistant_modelLabel(), { exact: true })
+		.selectOptions(
+			screen.getByRole('option', { name: m.assistant_chat_workspace() + ' · Gateway / Atlas' })
+		);
 	await input.fill('Question');
 	await userEvent.keyboard('{Enter}');
 	const reply = screen.getByText(answer);

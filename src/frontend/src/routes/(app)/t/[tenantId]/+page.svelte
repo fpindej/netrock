@@ -6,6 +6,7 @@
 		WorkspaceMembers,
 		WorkspaceAuditLog,
 		WorkspaceAssistantSettings,
+		WorkspaceAssistantKeys,
 		WorkspaceRoles,
 		WorkspaceInvitations
 	} from '#lib/components/workspaces';
@@ -53,6 +54,13 @@
 				<Button variant="outline" onclick={() => refreshAll()}>{m.error_tryAgain()}</Button>
 			</div>
 		{/if}
+		{#key workspace.tenantId + workspace.membershipId}
+			<WorkspaceAssistantKeys
+				tenantId={workspace.tenantId}
+				membershipId={workspace.membershipId}
+				status={data.assistantStatus}
+			/>
+		{/key}
 	{:else if data.view === 'members' && workspace.canManageMembers}
 		{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner) + data.roles?.revision}
 			<div
