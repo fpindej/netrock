@@ -7,9 +7,7 @@ export function assistantPolicy(status?: AssistantStatus) {
 		status?.membershipId,
 		status?.historyEnabled,
 		status?.models,
-		status?.platformKeyRevisions,
 		status?.workspaceModels,
-		status?.workspaceKeyRevisions,
 		status?.premiumModels,
 		status?.restrictedModels,
 		status?.personalModels
@@ -19,9 +17,10 @@ export function assistantPolicy(status?: AssistantStatus) {
 /** Per authenticated layout. A denial invalidates even a later successful response from an older check. */
 export class AssistantAccess {
 	available = $state(false);
-	usedToday = $state<number>();
-	sharedLimitReached = $state<boolean>();
-	userLimit = $state<number>();
+	status = $state.raw<AssistantStatus>();
+	policyChanged = $state(false);
+	private started = 0;
+	private applied = 0;
 	retryable = $state(false);
 	private readonly lifetime = new AbortController();
 
@@ -29,7 +28,8 @@ export class AssistantAccess {
 		private readonly userId: string,
 		allowed: boolean,
 		private readonly policy?: string,
-		private readonly tenantId?: string
+		private readonly tenantId?: string,
+		private readonly membershipId?: string | null
 	) {
 		this.available = allowed;
 	}
@@ -44,6 +44,7 @@ export class AssistantAccess {
 	verify = async () => {
 		if (!this.available || !this.tenantId) return false;
 		try {
+			const check = ++this.started;
 			const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(8000)]);
 			// A different account in another tab can also hold assistant.use.
 			// Act on either denial immediately, even when the other request is still in flight.
@@ -64,18 +65,22 @@ export class AssistantAccess {
 						cache: 'no-store'
 					})
 					.then(({ data, response }) => {
-						if (
-							!failed(response) &&
-							(data?.isAvailable !== true || this.policy !== assistantPolicy(data))
-						)
+						if (failed(response) || signal.aborted) return;
+						if (!data?.isAvailable || data.membershipId !== this.membershipId) this.deny();
+						else if (this.policy !== assistantPolicy(data)) {
+							this.policyChanged = true;
 							this.deny();
+						}
 						return data;
 					})
 			]);
 			if (signal.aborted || !status) return false;
-			this.usedToday = status.usedToday;
-			this.sharedLimitReached = status.sharedLimitReached;
-			this.userLimit = status.userLimit;
+			// Key revisions and usage can change without revoking the grant. Publish
+			// only after both checks pass, and never roll back a newer result.
+			if (check > this.applied) {
+				this.applied = check;
+				this.status = status;
+			}
 			return true;
 		} catch {
 			// Hide all controls until a new check succeeds.

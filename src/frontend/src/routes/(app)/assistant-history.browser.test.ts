@@ -3,11 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { page as route } from '$app/state';
-import { goto } from '$app/navigation';
+import { goto, refreshAll } from '$app/navigation';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import type { AssistantConversation, AssistantStatus, User } from '#lib/types';
 import { workspace as scope } from '../../lib/components/assistant/test-fixtures/workspace';
+import AssistantConversations from '../../lib/components/assistant/AssistantConversations.svelte';
 import { AssistantHelp } from '#lib/components/assistant';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
@@ -787,7 +788,7 @@ it('does not default to a premium or restricted alias and keeps long labels insi
 });
 
 it('never renders a late history result when access was revoked during the request', async () => {
-	const { chats } = await show();
+	const { chats, screen, button } = await show();
 	const original = client.GET.getMockImplementation()!;
 	const delay = Promise.withResolvers<void>();
 	let revoked = false;
@@ -803,6 +804,13 @@ it('never renders a late history result when access was revoked during the reque
 	delay.resolve();
 	await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull());
 	expect(document.body.textContent).not.toContain('Protecting my account');
+	expect(refreshAll).toHaveBeenCalledOnce();
+	await screen.rerender({ assistantStatus: { ...status, historyEnabled: false } });
+	await button(m.assistant_help_open()).click();
+	await expect.element(screen.getByLabelText(m.assistant_help_questionLabel())).toHaveValue('');
+	await chats.click();
+	await expect.element(screen.getByText(m.assistant_chat_unavailable())).toBeVisible();
+	expect(client.GET.mock.calls.filter(([path]) => path === list)).toHaveLength(1);
 	expect(client.POST).not.toHaveBeenCalled();
 });
 
@@ -894,6 +902,190 @@ it('requires a new confirmation after a second personal rotation before the firs
 		credentialRevision: id,
 		fundingSource: 'Personal'
 	});
+});
+
+it('refreshes recents without taking focus if controls become disabled during creation', async () => {
+	fixture();
+	const select = vi.fn();
+	const screen = await render(AssistantConversations, { workspace: scope, select });
+	const created = Promise.withResolvers<void>();
+	client.POST.mockImplementationOnce(async () => {
+		await created.promise;
+		return { data: emptyChat, response: new Response() };
+	});
+	await screen.getByRole('button', { name: m.assistant_chat_new() }).click();
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+	await screen.rerender({ disabled: true });
+	client.GET.mockResolvedValueOnce({
+		data: { retentionDays: 30, conversations: [{ ...emptyChat, title: 'Just created' }] },
+		response: new Response()
+	});
+	created.resolve();
+	await expect.element(screen.getByText('Just created')).toBeVisible();
+	expect(select).not.toHaveBeenCalled();
+	expect(client.POST).toHaveBeenCalledOnce();
+});
+
+it('rechecks workspace consent on a live rotation and ignores an older focus check', async () => {
+	const { screen, chats, button, ask } = await show();
+	await chats.click();
+	await screen.getByText('Recent sign-ins', { exact: true }).click();
+	const accept = button(m.assistant_chat_accept());
+	await accept.click();
+	await ask('Do not lose this');
+	const charge = button(m.assistant_model_workspaceCharge());
+	await expect.element(charge).toBeVisible();
+	const original = client.GET.getMockImplementation()!;
+	const delay = Promise.withResolvers<void>();
+	let first = true;
+	client.GET.mockImplementation(async (path: string, options: unknown) => {
+		if (path !== base + 'status') return original(path, options);
+		if (first) {
+			first = false;
+			await delay.promise;
+			return original(path, options);
+		}
+		return {
+			data: { ...status, workspaceKeyRevisions: { Gateway: revision } },
+			response: new Response()
+		};
+	});
+	try {
+		window.dispatchEvent(new Event('focus'));
+		await vi.waitFor(() => expect(first).toBe(false));
+		await charge.click();
+		await expect.element(accept).toBeVisible();
+	} finally {
+		delay.resolve();
+	}
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	await expect.element(input).toHaveValue('Do not lose this');
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	await accept.click();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(charge).toBeVisible();
+	expect(client.POST).not.toHaveBeenCalled();
+	await charge.click();
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+		question: 'Do not lose this',
+		fundingSource: 'Workspace',
+		provider: 'Gateway',
+		model: 'Atlas',
+		credentialRevision: revision,
+		previousCredentialRevision: chat('', 1).credentialRevision
+	});
+});
+
+it('keeps the draft and requires a deliberate platform selection when the key rotates before send', async () => {
+	const { screen, model, ask } = await show();
+	await expect.poll(() => model.element().textContent).toContain('Platform key');
+	const original = client.GET.getMockImplementation()!;
+	client.GET.mockImplementation(async (path: string, options: unknown) =>
+		path === base + 'status'
+			? {
+					data: {
+						...status,
+						platformKeyRevisions: { ...status.platformKeyRevisions, Anthropic: revision }
+					},
+					response: new Response()
+				}
+			: original(path, options)
+	);
+	await ask('Keep my choice');
+	await expect.element(screen.getByText(m.assistant_model_lost())).toBeVisible();
+	await expect
+		.element(screen.getByLabelText(m.assistant_help_questionLabel()))
+		.toHaveValue('Keep my choice');
+	expect(client.POST).not.toHaveBeenCalled();
+	await model.click();
+	await screen.getByRole('option', { name: /Sonnet/ }).click();
+	await ask('Keep my choice');
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+		fundingSource: 'Platform',
+		provider: 'Anthropic',
+		credentialRevision: revision
+	});
+});
+
+it.each(['before delivery', 'during streaming', 'with a revoked membership'])(
+	'rechecks access when a saved chat disappears %s',
+	async (reason) => {
+		const { screen, chats, button, ask } = await show();
+		const input = screen.getByLabelText(m.assistant_help_questionLabel());
+		await input.fill('My temporary draft');
+		await chats.click();
+		await screen.getByText('Recent sign-ins', { exact: true }).click();
+		await button(m.assistant_chat_accept()).click();
+		const original = client.GET.getMockImplementation()!;
+		client.POST.mockImplementationOnce(async () => {
+			client.GET.mockImplementation(async (path: string, options: unknown) => {
+				if (path === base + 'status' && reason === 'with a revoked membership')
+					return { data: { ...status, membershipId: id }, response: new Response() };
+				if (path === detail) return { response: new Response(null, { status: 404 }) };
+				return original(path, options);
+			});
+			if (reason !== 'during streaming') return { response: new Response(null, { status: 404 }) };
+			const response = new Response(
+				'{"delta":"Provisional"}\n{"code":"assistant_not_available"}\n'
+			);
+			return { response, data: response.body };
+		});
+		await ask('Never replay this');
+		await button(m.assistant_model_workspaceCharge()).click();
+		if (reason === 'with a revoked membership') {
+			await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+			expect(document.body.textContent).not.toContain(answer);
+			expect(refreshAll).not.toHaveBeenCalled();
+		} else {
+			const reload = button(m.assistant_chat_reload());
+			await expect.element(reload).toBeVisible();
+			await expect.element(input).toHaveValue('Never replay this');
+			await expect.element(button(m.assistant_help_retry())).not.toBeInTheDocument();
+			await reload.click();
+			await expect.element(input).toHaveValue('My temporary draft');
+			await expect.element(screen.getByText(m.assistant_chat_missing())).toBeVisible();
+			await expect.element(screen.getByText(answer)).not.toBeInTheDocument();
+		}
+		expect(client.POST).toHaveBeenCalledOnce();
+	}
+);
+
+it('asks for consent again before retrying an uncertain personal charge in temporary chat', async () => {
+	const { button, ask } = await show(true, 320, user, personal);
+	client.POST.mockRejectedValueOnce(new Error('Lost completion'));
+	await ask('Check access');
+	const confirm = button(m.assistant_model_charge());
+	await confirm.click();
+	await button(m.assistant_help_retry()).click();
+	await expect.element(confirm).toBeVisible();
+	expect(client.POST).toHaveBeenCalledOnce();
+	await confirm.click();
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
+	expect(client.POST.mock.calls[1]![1].body).toEqual(client.POST.mock.calls[0]![1].body);
+});
+
+it('treats a 404 outside saved history as a denial', async () => {
+	const { ask } = await show();
+	client.POST.mockResolvedValueOnce({ response: new Response(null, { status: 404 }) });
+	await ask('Check access');
+	await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+	expect(refreshAll).not.toHaveBeenCalled();
+	expect(client.POST).toHaveBeenCalledOnce();
+});
+
+it('requires a history read after a gateway timeout even with an unchanged key', async () => {
+	const { screen, chats, button, ask } = await show();
+	await chats.click();
+	await screen.getByText('Protecting my account', { exact: true }).click();
+	client.POST.mockResolvedValueOnce({ response: new Response(null, { status: 504 }) });
+	await ask('Paid question');
+	await button(m.assistant_model_charge()).click();
+	await expect.element(button(m.assistant_chat_reload())).toBeVisible();
+	await expect.element(button(m.assistant_help_retry())).not.toBeInTheDocument();
+	expect(client.POST.mock.calls[0]![1].body).not.toHaveProperty('previousCredentialRevision');
+	expect(client.POST).toHaveBeenCalledOnce();
 });
 
 it.each(['lost completion', 'history conflict', 'cancelled delivery'])(

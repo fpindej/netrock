@@ -114,9 +114,14 @@
 	}
 	async function open(id?: string) {
 		const { data, error, response } = id ? await api.get(id) : await api.create();
-		if (!(await accepted(response)) || disabled) return;
+		if (!(await accepted(response))) return;
 		if (!data || (id && data.id !== id)) throw error;
 		signal.throwIfAborted();
+		if (disabled) {
+			// Creation already committed. Keep it discoverable without taking focus.
+			if (!id) await load();
+			return;
+		}
 		select(data);
 	}
 	async function change(row: Summary, remove: boolean) {

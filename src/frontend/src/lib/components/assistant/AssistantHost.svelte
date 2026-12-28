@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Sparkles } from '@lucide/svelte';
@@ -84,9 +84,10 @@
 	});
 	const tenantId = $derived(session?.tenantId);
 	const status = $derived(session?.status);
+	const membershipId = $derived(status?.membershipId);
 	const allowed = $derived(!!session);
 	const policy = $derived(status ? assistantPolicy(status) : undefined);
-	let access = $derived(new AssistantAccess(id, allowed, policy, tenantId));
+	let access = $derived(new AssistantAccess(id, allowed, policy, tenantId, membershipId));
 	let expanded = $derived(page.route.id === '/(app)/t/[tenantId]/assistant');
 	let modal = $derived(phone.current && !expanded);
 	let tab = $state<AssistantAccess>();
@@ -286,6 +287,12 @@
 		};
 	});
 
+	// Only an explicit workspace route can establish a fresh grant. Run
+	// once per policy change, independently of closing or leaving the panel.
+	$effect(() => {
+		if (access.policyChanged && untrack(() => routeTenant && !account)) void refreshAll();
+	});
+
 	$effect(() => {
 		if (!access.available) {
 			if (opened || expanded) void tick().then(focusPage);
@@ -305,7 +312,7 @@
 			let candidate: AssistantAccess | undefined;
 			const retry = async () => {
 				if (candidate || !navigator.onLine) return;
-				candidate = new AssistantAccess(id, allowed, policy, tenantId);
+				candidate = new AssistantAccess(id, allowed, policy, tenantId, membershipId);
 				await candidate.verify();
 				if (access === failed && !candidate.retryable) {
 					access = candidate;
@@ -443,12 +450,9 @@
 					: 'fixed inset-0 z-40 m-0 h-dvh w-full max-w-none p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] shadow-2xl md:inset-auto md:end-6 md:bottom-6 md:h-[min(40rem,calc(100dvh-3rem))] md:w-[25rem] md:rounded-2xl md:border md:p-5'}"
 			>
 				<AssistantHelp
-					{status}
+					status={access.status ?? status}
 					{visible}
 					{expanded}
-					usedToday={access.usedToday}
-					sharedLimitReached={access.sharedLimitReached}
-					userLimit={access.userLimit}
 					workspace={{ tenantId, expectedMembershipId: status.membershipId }}
 					workspaceLabel={session?.label}
 					{navigate}
