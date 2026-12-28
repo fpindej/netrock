@@ -26,7 +26,8 @@ public interface IWorkspaceDirectory
 /// <summary>Navigation metadata only. Display names can repeat.</summary>
 /// <param name="TenantId">Destination workspace identifier.</param>
 /// <param name="Name">Display name.</param>
-public sealed record WorkspaceDestination(Guid TenantId, string Name);
+/// <param name="IsSingleWorkspace">The installation has one workspace by design, independent of this account's memberships.</param>
+public sealed record WorkspaceDestination(Guid TenantId, string Name, bool IsSingleWorkspace);
 
 /// <summary>Private inbox entry. A nomination confers no workspace authority.</summary>
 /// <param name="Id">Nomination identifier.</param>

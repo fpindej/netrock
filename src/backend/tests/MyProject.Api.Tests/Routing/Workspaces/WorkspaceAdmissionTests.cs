@@ -214,7 +214,8 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         Assert.Equal(new[] { a.TenantId, b.TenantId }.Order(), entries.Select(e => e.GetProperty("tenantId").GetGuid()));
         Assert.All(entries, e =>
         {
-            Assert.Equal(2, e.EnumerateObject().Count());
+            Assert.Equal(3, e.EnumerateObject().Count());
+            Assert.False(e.GetProperty("isSingleWorkspace").GetBoolean());
             Assert.Equal("Workspace", e.GetProperty("name").GetString());
         });
 

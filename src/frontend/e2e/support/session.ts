@@ -20,9 +20,19 @@ export async function submitLogin(page: Page, { email, password }: Credentials):
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
-/** The user is on the dashboard, inside the signed-in app. */
+/** A parallel owner acceptance can activate the default workspace during sign-in. */
 export async function expectSignedIn(page: Page): Promise<void> {
-	await expect(page).toHaveURL(/\/dashboard$/, { timeout: FIRST_VISIT_TIMEOUT });
+	await expect(page).toHaveURL(/\/(?:dashboard|t\/[\da-f-]{36})$/, {
+		timeout: FIRST_VISIT_TIMEOUT
+	});
+	const path = new URL(page.url()).pathname;
+	if (path !== '/dashboard') {
+		const response = await page.request.get(new URL('/api/v1/account/workspaces', page.url()).href);
+		expect(response.ok()).toBe(true);
+		expect(await response.json()).toEqual([
+			expect.objectContaining({ tenantId: path.split('/').at(-1), isSingleWorkspace: true })
+		]);
+	}
 	await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
 }
 

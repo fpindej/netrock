@@ -3,7 +3,6 @@
 	import { EntityId, PageHeader } from '#lib/components/common';
 	import { JobInfoCard, JobActionsCard, JobExecutionHistory } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils';
-	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
@@ -11,11 +10,6 @@
 
 	let title = $derived(jobLabel(data.job.id));
 	let canManageJobs = $derived(hasPermission(data.user, Permissions.Jobs.Manage));
-
-	$effect(() => {
-		setDynamicLabel(title);
-		return () => clearDynamicLabel();
-	});
 </script>
 
 <svelte:head>

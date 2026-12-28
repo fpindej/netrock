@@ -118,10 +118,15 @@
 					{...props}
 					href={resolve(`t/${only.tenantId}`)}
 					title={name}
-					data-sveltekit-reload
+					data-sveltekit-reload={only.isSingleWorkspace ? undefined : true}
 					data-sveltekit-preload-data="false"
 				>
-					{@render brand(name, headerName(only.name, m.app_name(), destinations))}
+					{@render brand(
+						name,
+						only.isSingleWorkspace && only.name === m.app_name()
+							? undefined
+							: headerName(only.name, m.app_name(), destinations)
+					)}
 				</a>
 			{/snippet}
 		</Sidebar.MenuButton>

@@ -3888,6 +3888,8 @@ export interface components {
 			tenantId: string;
 			/** @description Display name. May be shared by multiple workspaces. */
 			name: string;
+			/** @description The installation has one workspace by design, independent of this account's memberships. */
+			isSingleWorkspace: boolean;
 		};
 		/** @description Operational metadata only. An expired offer still has an ID for safe replacement. */
 		WorkspaceEntryResponse: {

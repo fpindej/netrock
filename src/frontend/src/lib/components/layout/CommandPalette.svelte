@@ -48,7 +48,13 @@
 			icon: House,
 			action: () => {
 				close();
-				goto(resolve(routes.dashboard));
+				goto(
+					resolve(
+						page.data.destinations?.[0]?.isSingleWorkspace
+							? `${routes.dashboard}?account`
+							: routes.dashboard
+					)
+				);
 			}
 		},
 		{

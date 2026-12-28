@@ -62,6 +62,57 @@ describe('(app) layout server load', () => {
 		});
 	});
 
+	it.each([
+		[true, 200, true],
+		[true, 403, false],
+		[false, 200, false],
+		[undefined, 200, false]
+	])(
+		'checks single mode (%s) and live access (%s) before selecting a destination',
+		async (isSingleWorkspace, status, enter) => {
+			const tenantId = '00000000-0000-0000-0000-00000000000a';
+			const destination = { tenantId, name: 'Studio', isSingleWorkspace };
+			const authority = {
+				tenantId,
+				name: 'Studio',
+				membershipId: '00000000-0000-0000-0000-00000000000b',
+				isOwner: false,
+				canManageMembers: false,
+				permissions: []
+			};
+			const fetch = vi.fn(async (input: RequestInfo | URL) => {
+				if (new Request(input).url.endsWith('/account/workspaces'))
+					return Response.json([destination]);
+				return Response.json(authority, { status });
+			});
+			const result = await load(
+				createMockLoadEvent({ fetch, parent: async () => ({ user: MOCK_USER }) }) as LoadEvent
+			);
+			expect(result?.singleWorkspace).toEqual(enter ? authority : undefined);
+			expect(fetch).toHaveBeenCalledTimes(isSingleWorkspace ? 2 : 1);
+		}
+	);
+
+	it('checks selectors without tracking the account URL as a layout dependency', async () => {
+		const tenantId = '00000000-0000-0000-0000-00000000000a';
+		const fetch = vi.fn(async () =>
+			Response.json([{ tenantId, name: 'Studio', isSingleWorkspace: true }])
+		);
+		const url = new URL('http://localhost/dashboard?tenantId=other');
+		const untrack = vi.fn(<T>(fn: () => T) => fn());
+		const result = await load(
+			createMockLoadEvent({
+				url,
+				fetch,
+				untrack,
+				parent: async () => ({ user: MOCK_USER })
+			}) as LoadEvent
+		);
+		expect(untrack).toHaveBeenCalledOnce();
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(result?.singleWorkspace).toBeUndefined();
+	});
+
 	it('keeps the picker account-scoped and suppresses global assistant requests in a workspace', async () => {
 		const tenantId = '00000000-0000-0000-0000-00000000000a';
 		const entries = [{ tenantId, name: 'Studio' }];

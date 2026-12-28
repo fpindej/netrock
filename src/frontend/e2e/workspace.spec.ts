@@ -187,10 +187,23 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await recipient.getByRole('button', { name: 'Review offer' }).click();
 			await checkAccessibility(recipient, 'first owner confirmation');
 			await recipient.getByRole('button', { name: 'Accept ownership' }).click();
-			const first = recipient.getByRole('link', { name: 'Workspace', exact: true });
-			await checkIntent(recipient, first);
-			await first.press('Enter');
+			const multiple = process.env.DatabasePreparation__InitializeMultipleWorkspaces === 'true';
+			if (multiple) {
+				const first = recipient.getByRole('link', { name: 'Workspace', exact: true });
+				await checkIntent(recipient, first);
+				await first.press('Enter');
+			}
 			await expect(recipient).toHaveURL(/\/t\/[\da-f-]{36}$/);
+			if (!multiple) {
+				const home = recipient.url();
+				const shell = await recipient.locator('[data-slot="sidebar-wrapper"]').elementHandle();
+				await recipient.getByRole('link', { name: 'Account overview', exact: true }).click();
+				await expect(recipient).toHaveURL(/\/dashboard\?account$/);
+				await recipient.getByRole('link', { name: 'Overview', exact: true }).click();
+				await expect(recipient).toHaveURL(home);
+				expect(await shell.evaluate((element) => element.isConnected)).toBe(true);
+				await shell.dispose();
+			}
 			await checkAccessibility(recipient, 'owner overview');
 			const membershipId = await readMembershipId(recipient);
 			await recipient.setViewportSize({ width: 375, height: 812 });
@@ -226,7 +239,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await openPage(operator, '/admin/workspaces');
 			await expect(operator.getByRole('button', { name: 'Suspend', exact: true })).toBeVisible();
 			const create = operator.getByRole('button', { name: 'Create workspace' });
-			if (process.env.DatabasePreparation__InitializeMultipleWorkspaces !== 'true') {
+			if (!multiple) {
 				await expect(create).toHaveCount(0);
 				return;
 			}
@@ -345,7 +358,11 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 				await expect(member).toHaveURL(orchard);
 				const localId = await readMembershipId(member);
 				expect(await destinations()).toEqual([
-					{ tenantId: new URL(orchard).pathname.split('/').at(-1), name: 'Orchard' }
+					{
+						tenantId: new URL(orchard).pathname.split('/').at(-1),
+						name: 'Orchard',
+						isSingleWorkspace: false
+					}
 				]);
 				await expect(member.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
 				const foreign = await guest.request.get(recipient.url());

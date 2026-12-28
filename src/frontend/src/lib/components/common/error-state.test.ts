@@ -1,3 +1,4 @@
+import { page } from '$app/state';
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
@@ -27,6 +28,19 @@ describe('ErrorState', () => {
 		const { body } = render(ErrorState, { props: { status: 404 } });
 
 		expect(body).toContain('href="/dashboard"');
+	});
+
+	it('offers a way out of a failing single workspace without redirecting straight back', () => {
+		const { params, data } = page;
+		try {
+			page.params = { tenantId: 'studio' };
+			page.data = { destinations: [{ tenantId: 'studio', isSingleWorkspace: true }] };
+			const { body } = render(ErrorState, { props: { status: 403 } });
+			expect(body).toContain('href="/dashboard?account"');
+		} finally {
+			page.params = params;
+			page.data = data;
+		}
 	});
 
 	it('replaces the dashboard link with a custom action', () => {

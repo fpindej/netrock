@@ -182,7 +182,7 @@
 				<span class="text-destructive">{value}</span>
 			{:else}
 				{#if value === undefined}<span class="sr-only">{m.nav_loadingPage()}</span><span
-						class="inline-block h-4 w-10 rounded bg-muted"
+						class="pending-indicator inline-block h-4 w-10 rounded bg-muted"
 						aria-hidden="true"
 					></span>{:else}{value}{/if}
 			{/if}
