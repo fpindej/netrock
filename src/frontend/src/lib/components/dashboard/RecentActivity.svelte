@@ -53,7 +53,7 @@
 						>
 							{@render row()}<ChevronDown
 								aria-hidden="true"
-								class="size-4 text-muted-foreground group-open:rotate-180"
+								class="size-4 text-muted-foreground group-open:rotate-180 motion-safe:transition-disclosure"
 							/>
 						</summary>
 						<ul

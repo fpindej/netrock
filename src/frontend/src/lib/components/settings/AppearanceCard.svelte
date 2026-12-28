@@ -27,7 +27,7 @@
 				<span
 					aria-hidden="true"
 					class={[
-						'pointer-events-none absolute inset-y-0 start-0 w-1/3 rounded-md bg-card shadow-sm duration-0 motion-safe:transition-transform motion-safe:ease-control motion-safe:group-focus-within/mode:duration-200',
+						'pointer-events-none absolute inset-y-0 start-0 w-1/3 rounded-md bg-card shadow-sm duration-0 motion-safe:transition-transform motion-safe:ease-control motion-safe:group-focus-within/mode:duration-320',
 						getTheme() === 'dark' && 'translate-x-full rtl:-translate-x-full',
 						getTheme() === 'system' && 'translate-x-[200%] rtl:-translate-x-[200%]'
 					]}

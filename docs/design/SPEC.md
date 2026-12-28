@@ -135,11 +135,22 @@ Use the palette variables in themes.css and the semantic utilities in tailwind.c
 
 ### Motion
 
-Keep pages visible through sign-in and navigation. Never wait for animation before refreshing a session, changing focus or removing restricted content. Reserve motion for the control or panel that changed.
+Use motion to show what changed, where a panel came from or which control is active. If the user already has that information, keep the surface still. Start with the shared components and [animation utilities](../../src/frontend/src/styles/animations.css).
 
-- Buttons respond to a press by 1px. The mode selector and switch thumb share a 200ms spring sampled from Anime.js into CSS, with no runtime dependency.
-- Sidebars and dialogs settle in 150ms. A mobile drawer opens in 200ms. A newly opened desktop assistant and a pending turn rise 4px once. History and streaming text stay still.
-- Honor reduced motion in shared components and portals. Keep loading announcements immediate and reveal the visual progress indicator only after 150ms.
+| Interaction | Behavior |
+| --- | --- |
+| Pressing a button | Move down 1px on press. Keep keyboard focus, disabled state and the action immediate. |
+| Opening a disclosure | Use `group-open:rotate-180 motion-safe:transition-disclosure` on the chevron. Rotate over 200ms. Show the content immediately so focus can move into it. |
+| Switching mode or toggling a setting | Move the indicator with the 320ms `ease-control` spring sampled from Anime.js. Restore saved state without motion. Reserve overshoot for small controls. |
+| Resizing the desktop sidebar | Change the rail and its reserved space together over 280ms. |
+| Opening a dialog or drawer | Use `panel-motion` on both surface and backdrop. Open in 260ms and close in 160ms. Dialogs fade and scale from 98%. Drawers travel from their actual edge, including in right-to-left layouts. |
+| Opening the desktop assistant or sending a message | Use `motion-safe:animate-rise` once for the panel or pending turn, 4px over 240ms. Keep history and streaming text still. |
+
+Keep pages visible through sign-in and navigation. Never wait for animation before refreshing a session, changing focus or removing restricted content. Announce loading immediately and reveal visual progress only after 150ms. Avoid page fades, staggered tables, replay on hydration and motion on background refresh.
+
+**When adding an interaction** choose the nearest pattern above. For example, a new tab strip can move one active marker while its content updates immediately. A copy action can briefly change the icon alongside an accessible confirmation. Keep state visible without relying on motion. Prefer CSS transforms and opacity. Add a new timing only when an existing pattern fails the task.
+
+**Verify in a browser** with normal and reduced motion. Check the first render, rapid reversal, keyboard focus and the settled position. For overlays, check both the portal and backdrop. Inspect computed timing and travel because generated classes can silently omit a direction or override a duration. Under reduced motion, reach the same final state immediately.
 
 <!-- {INIT_TEMPLATE} -->
 

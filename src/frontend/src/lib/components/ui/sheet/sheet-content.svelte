@@ -1,15 +1,15 @@
 <script lang="ts" module>
 	import { tv, type VariantProps } from 'tailwind-variants';
 	export const sheetVariants = tv({
-		base: 'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg data-[state=closed]:duration-150 data-[state=closed]:ease-in data-[state=open]:duration-200 data-[state=open]:ease-out',
+		base: 'bg-background fixed z-50 flex flex-col gap-4 shadow-lg panel-motion',
 		variants: {
 			side: {
-				top: 'data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b',
+				top: 'data-[state=closed]:slide-out-to-top-[100%] data-[state=open]:slide-in-from-top-[100%] inset-x-0 top-0 h-auto border-b',
 				bottom:
-					'data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t',
-				left: 'data-[state=closed]:slide-out-to-start data-[state=open]:slide-in-from-start inset-y-0 start-0 h-full w-3/4 border-e sm:max-w-sm',
+					'data-[state=closed]:slide-out-to-bottom-[100%] data-[state=open]:slide-in-from-bottom-[100%] inset-x-0 bottom-0 h-auto border-t',
+				left: 'data-[state=closed]:slide-out-to-left-[100%] data-[state=open]:slide-in-from-left-[100%] rtl:data-[state=closed]:slide-out-to-right-[100%] rtl:data-[state=open]:slide-in-from-right-[100%] inset-y-0 start-0 h-full w-3/4 border-e sm:max-w-sm',
 				right:
-					'data-[state=closed]:slide-out-to-end data-[state=open]:slide-in-from-end inset-y-0 end-0 h-full w-3/4 border-s sm:max-w-sm'
+					'data-[state=closed]:slide-out-to-right-[100%] data-[state=open]:slide-in-from-right-[100%] rtl:data-[state=closed]:slide-out-to-left-[100%] rtl:data-[state=open]:slide-in-from-left-[100%] inset-y-0 end-0 h-full w-3/4 border-s sm:max-w-sm'
 			}
 		},
 		defaultVariants: {

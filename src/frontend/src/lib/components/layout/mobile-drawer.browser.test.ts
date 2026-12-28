@@ -56,6 +56,17 @@ describe('mobile drawer', () => {
 		return { screen, trigger, drawer };
 	}
 
+	it('opens the navigation drawer and its backdrop in sync', async () => {
+		const { drawer } = await openDrawer();
+		const panel = getComputedStyle(drawer.element());
+		const backdrop = getComputedStyle(document.querySelector('[data-slot="sheet-overlay"]')!);
+		expect(panel.animationName).toBe('enter');
+		expect(panel.getPropertyValue('--tw-enter-translate-x').trim()).toBe('-100%');
+		expect(panel.animationDuration).toBe('0.26s');
+		expect(backdrop.animationDuration).toBe(panel.animationDuration);
+		expect(backdrop.animationTimingFunction).toBe(panel.animationTimingFunction);
+	});
+
 	it('lists every page with Settings and the account at the bottom', async () => {
 		const { drawer } = await openDrawer();
 

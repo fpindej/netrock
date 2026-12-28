@@ -173,7 +173,7 @@
 				>
 					{m.auth_register_optionalProfile()}
 					<ChevronDown
-						class="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
+						class="size-4 shrink-0 text-muted-foreground group-open:rotate-180 motion-safe:transition-disclosure"
 						aria-hidden="true"
 					/>
 				</summary>

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
+import '../../../styles/index.css';
 import { render } from 'vitest-browser-svelte';
 import AuditLogFilters from './AuditLogFilters.svelte';
 import { EMPTY_AUDIT_LOG_FILTERS, type AuditLogFilters as Filters } from '#lib/utils/audit-log.ts';
@@ -12,6 +14,33 @@ async function renderFilters(filters: Filters = { ...EMPTY_AUDIT_LOG_FILTERS }) 
 }
 
 describe('AuditLogFilters', () => {
+	it.each(['no-preference', 'reduce'])(
+		'keeps filters usable while the chevron turns (%s)',
+		async (motion) => {
+			await cdp().send('Emulation.setEmulatedMedia', {
+				features: [{ name: 'prefers-reduced-motion', value: motion }]
+			});
+			try {
+				const { screen } = await renderFilters();
+				const summary = screen.getByText('Filters', { exact: true }).element().closest('summary')!;
+				const arrow = summary.querySelector('svg:last-child')!;
+				const target = screen.getByLabelText('Target ID');
+				expect(getComputedStyle(arrow).transitionDuration).toBe(
+					motion === 'reduce' ? '0s' : '0.2s'
+				);
+				summary.click();
+				await expect.element(target).toBeVisible();
+				summary.click();
+				summary.click();
+				await Promise.all(arrow.getAnimations().map((animation) => animation.finished));
+				expect(getComputedStyle(arrow).rotate).toBe('180deg');
+				await expect.element(target).toBeVisible();
+			} finally {
+				await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+			}
+		}
+	);
+
 	it('applies the typed filters, trimmed', async () => {
 		const { screen, onApply } = await renderFilters();
 		await expect.element(screen.getByLabelText('Target ID')).not.toBeVisible();
