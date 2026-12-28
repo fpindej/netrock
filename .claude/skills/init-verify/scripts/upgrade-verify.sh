@@ -276,6 +276,27 @@ mkdir "$R"
 step "Apply $FROM Initial and the populated fixture"
 apply_sql upgraded "$SQL/old-initial.sql"
 apply_sql upgraded "$FIXTURE"
+if [ -f "$OLD/$CUTOVER" ]; then
+    # A v3 installation already has a workspace and must never repeat the legacy cutover.
+    psql_db upgraded <<'SQL'
+DO $$
+DECLARE
+    tenant uuid := gen_random_uuid();
+    member uuid := gen_random_uuid();
+    local_role uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO auth."Workspaces" VALUES (tenant, 'Synthetic workspace', 'Active');
+    INSERT INTO auth."WorkspaceInstallation" VALUES (true, tenant, false);
+    INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended") VALUES
+        (tenant, gen_random_uuid(), '00000000-0000-4000-8000-000000000204', true, false),
+        (tenant, member, '00000000-0000-4000-8000-000000000203', false, false);
+    INSERT INTO auth."WorkspaceRoles" VALUES (tenant, local_role, 'Assistant', 'ASSISTANT', 10);
+    INSERT INTO auth."WorkspaceRolePermissions" VALUES (tenant, local_role, 'assistant.use');
+    INSERT INTO auth."WorkspaceRoleAssignments" ("TenantId", "MembershipId", "RoleId") VALUES (tenant, member, local_role);
+    INSERT INTO auth."AssistantWorkspacePolicies" VALUES (tenant, gen_random_uuid(), true, false, false, 40, 4);
+END $$;
+SQL
+fi
 fingerprint upgraded >"$R/before.txt"
 grants upgraded >"$R/grants-before.txt"
 cat "$R/before.txt"
@@ -291,7 +312,7 @@ check_seeder() {
         password=$runtime_password
     fi
     local expected='Database initialization completed' require_cutover=0
-    if { [ "$snapshot" = after ] && has_cutover; } || { [ "$snapshot" = before ] && [ -f "$OLD/$CUTOVER" ]; }; then
+    if [ "$snapshot" = after ] && has_cutover && [ ! -f "$OLD/$CUTOVER" ]; then
         expected='Startup refused before workspace cutover'
         require_cutover=1
     fi
@@ -327,7 +348,7 @@ run_preparation() {
 owner_password=$(openssl rand -hex 24)
 step 'Run the release startup seeder before backup'
 if [ -f "$OLD/$CUTOVER" ]; then
-    # Current releases require forced policies and a restricted login even to reject this pre-cutover fixture.
+    # Current releases require forced policies and a restricted runtime login.
     # Prepare a clone, leaving the raw migration schema untouched for the EF parity and restore checks.
     OWNER_PASSWORD=$owner_password RUNTIME_PASSWORD=$runtime_password docker exec -i -e OWNER_PASSWORD -e RUNTIME_PASSWORD \
         "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
@@ -578,7 +599,12 @@ for attempt in 1 2; do
 done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
 
-if has_cutover; then
+if [ -f "$OLD/$CUTOVER" ]; then
+    if run_preparation false true; then fail 'preparation changed the existing workspace mode'; fi
+    grep -Fq 'InitializeMultipleWorkspaces cannot change an existing installation' "$LOG" ||
+        { tail -n 20 "$LOG" >&2; fail 'unexpected mode change failure'; }
+    fingerprint deployed | diff -u "$R/after.txt" - || fail 'refused mode change changed application data'
+elif has_cutover; then
     step "Refuse fresh opt-in on a migrated $FROM installation awaiting cutover"
     if run_preparation false true; then
         fail 'legacy installation accepted a fresh multiple-workspace opt-in'
