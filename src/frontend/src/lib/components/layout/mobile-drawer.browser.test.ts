@@ -82,10 +82,13 @@ describe('mobile drawer', () => {
 					transition.pause();
 					transition.currentTime = 100;
 				}
-				const offset = () => parseFloat(style.translate);
+				const offset = () => {
+					const rect = panel.getBoundingClientRect();
+					return dir === 'ltr' ? rect.left : rect.right - document.documentElement.clientWidth;
+				};
 				const midway = offset();
 				expect(Math.sign(midway)).toBe(dir === 'ltr' ? -1 : 1);
-				expect(Math.abs(midway)).toBeLessThan(100);
+				expect(Math.abs(midway)).toBeLessThan(panel.getBoundingClientRect().width);
 				flushSync(navigate);
 				expect(panel.getAttribute('data-state')).toBe('closed');
 				expect(style.transitionDuration).toBe('0.16s');
@@ -97,6 +100,18 @@ describe('mobile drawer', () => {
 			}
 		}
 	);
+
+	it('restores focus when opening the drawer without native button focus', async () => {
+		const screen = await render(MobileShell, { user });
+		const trigger = screen.getByRole('button', { name: 'Toggle sidebar' }).first().element();
+		// DOM click reproduces WebKit pointer activation without focusing the button first.
+		(trigger as HTMLElement).click();
+		const drawer = screen.getByRole('dialog', { name: 'Navigation' });
+		await expect.element(drawer).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(drawer).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+	});
 
 	it('lists every page with Settings and the account at the bottom', async () => {
 		const { drawer } = await openDrawer();
