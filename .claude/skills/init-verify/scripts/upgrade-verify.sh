@@ -570,7 +570,18 @@ SQL
         schema "$db" >"$R/protected-$db.sql"
     done
     for db in upgraded restored; do
-        diff -u "$R/protected-fresh.sql" "$R/protected-$db.sql" || fail "protected schema differs on $db"
+        if [ "$db" = restored ] && [ -f "$OLD/$CUTOVER" ]; then
+            # pg_restore rewrites varchar-array CHECK casts (one array cast becomes one per element).
+            # Reparse both full schemas in PostgreSQL before comparing. Keep the raw EF comparison above.
+            for source in fresh restored; do
+                query postgres "CREATE DATABASE canonical_$source" >/dev/null
+                apply_sql "canonical_$source" "$R/protected-$source.sql"
+                schema "canonical_$source" >"$WORK/canonical-$source.sql"
+            done
+            diff -u "$WORK/canonical-fresh.sql" "$WORK/canonical-restored.sql" || fail 'restored schema differs after reparse'
+        else
+            diff -u "$R/protected-fresh.sql" "$R/protected-$db.sql" || fail "protected schema differs on $db"
+        fi
         fingerprint "$db" | diff "$R/after.txt" - || fail "policy installation changed data on $db"
     done
     echo 'ok: forced directory policies on fresh, upgraded and restored schemas, existing rows unchanged'
@@ -594,7 +605,7 @@ for attempt in 1 2; do
     echo "preparing deployment attempt $attempt"
     prepare_deployed false
     [ "$(history deployed)" = "$(history upgraded)" ] || fail 'owner migration history mismatch'
-    schema deployed | diff -u "$R/protected-upgraded.sql" - || fail 'owner command and offline schemas differ'
+    schema deployed | diff -u "$R/protected-restored.sql" - || fail 'owner command and offline schemas differ'
     check_seeder "$NEW" after deployed
 done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
