@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Identity;
 using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 using MyProject.WebApi.Features.Workspaces.Dtos.AssistantPolicy;
@@ -19,7 +21,7 @@ namespace MyProject.WebApi.Features.Workspaces;
 [ProducesResponseType(StatusCodes.Status403Forbidden)]
 [ProducesResponseType(StatusCodes.Status404NotFound)]
 public sealed class WorkspaceAssistantPolicyController(IAssistantWorkspacePolicyService policies, IWorkspaceAccess access,
-    IUserContext user) : ApiController
+    IUserContext user, IOptions<AssistantHistoryOptions> history) : ApiController
 {
     /// <summary>Gets the assistant policy of this workspace.</summary>
     /// <remarks>
@@ -69,7 +71,10 @@ public sealed class WorkspaceAssistantPolicyController(IAssistantWorkspacePolicy
     {
         { Outcome: AssistantWorkspacePolicyOutcome.Success, Values: { } values } => Ok(new AssistantWorkspacePolicyResponse(
             membershipId, result.Revision, values.IsEnabled, values.PersonalKeysEnabled, values.HistoryEnabled,
-            values.WorkspaceLimit, values.MemberLimit, result.WorkspaceCeiling, result.MemberCeiling)),
+            values.WorkspaceLimit, values.MemberLimit, result.WorkspaceCeiling, result.MemberCeiling)
+        {
+            DeploymentHistoryEnabled = history.Value.Enabled
+        }),
         { Outcome: AssistantWorkspacePolicyOutcome.Missing } => NotFound(),
         { Outcome: AssistantWorkspacePolicyOutcome.Forbidden } =>
             ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden),

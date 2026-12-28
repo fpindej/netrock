@@ -26,9 +26,18 @@ export function navigationTarget(question: string, user: User) {
 	if (!match?.[1]) return undefined;
 	const name = match[1].toLowerCase();
 	const targets = [
-		{ path: routes.dashboard, names: [m.nav_dashboard(), 'home', 'dashboard'] },
-		{ path: routes.settings, names: [m.nav_settings(), 'settings'] },
-		{ path: routes.profile, names: [m.profile_title(), 'profile'] },
+		{
+			path: routes.dashboard,
+			names: [...locales.map((locale) => m.nav_dashboard({}, { locale })), 'home', 'dashboard']
+		},
+		{
+			path: routes.settings,
+			names: [...locales.map((locale) => m.nav_settings({}, { locale })), 'settings']
+		},
+		{
+			path: routes.profile,
+			names: [...locales.map((locale) => m.profile_title({}, { locale })), 'profile']
+		},
 		...getAdminSections(user).flatMap((section) =>
 			section.pages.map((key) => ({
 				path: adminRoutes[key].path,

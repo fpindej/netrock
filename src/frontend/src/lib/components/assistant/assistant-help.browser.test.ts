@@ -104,6 +104,7 @@ describe('AssistantHelp', () => {
 			workspaceLabel: 'North Studio'
 		});
 
+		await screen.getByRole('button', { name: /AI replies via/ }).click();
 		await screen.getByRole('button', { name: 'Do not send the page name' }).click();
 		await expect
 			.element(screen.getByText('Page sent with your question: Workspace'))
@@ -130,7 +131,7 @@ describe('AssistantHelp', () => {
 		await expect.element(answer).toBeInTheDocument();
 		expect(answer.element().querySelector('img')).toBeNull();
 		await expect
-			.element(screen.getByText('Answered by claude-opus-5-6.', { exact: false }))
+			.element(screen.getByText('Answered by Claude Opus 5.6.', { exact: false }))
 			.toBeInTheDocument();
 	});
 
@@ -301,6 +302,18 @@ describe('AssistantHelp', () => {
 		await expect.element(screen.getByText('First answer')).toBeInTheDocument();
 	});
 
+	it('omits the old workspace label on retry from an account page', async () => {
+		post
+			.mockResolvedValueOnce(failed(424, 'assistant_provider_timeout'))
+			.mockResolvedValueOnce(answered('Recovered'));
+		const screen = await render(AssistantHelp, { status, workspace, routeLabel: 'Workspace' });
+		await ask(screen, 'First');
+		await screen.rerender({ routeLabel: undefined });
+		await screen.getByRole('button', { name: 'Try again' }).click();
+		await expect.element(screen.getByText('Recovered')).toBeVisible();
+		expect(postCall(post, 1).init?.body).toMatchObject({ routeLabel: null });
+	});
+
 	it('ignores a late answer after cancellation', async () => {
 		const late = Promise.withResolvers<PostResult>();
 		post.mockReturnValueOnce(late.promise);
@@ -334,11 +347,13 @@ describe('AssistantHelp', () => {
 			}
 		});
 		const picker = screen.getByRole('combobox', { name: 'Model' });
-		const warning = screen.getByText(/cost more per token/);
+		const warning = picker.getByText(/Higher cost/);
 		await expect.element(warning).not.toBeInTheDocument();
-		await picker.selectOptions('1');
+		await picker.click();
+		await screen.getByRole('option', { name: /Higher cost/ }).click();
 		await expect.element(warning).toBeVisible();
-		await picker.selectOptions('0');
+		await picker.click();
+		await screen.getByRole('option', { name: /mini/ }).click();
 		await expect.element(warning).not.toBeInTheDocument();
 		expect(post).not.toHaveBeenCalled();
 	});

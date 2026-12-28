@@ -28,14 +28,6 @@ export function fundingChoices(status: AssistantStatus, personal: Record<string,
 	return rows;
 }
 
-/** Never default a new conversation to a member's or workspace's account. */
-export function platformDefault(status: AssistantStatus, choices: Selection[]) {
-	if (choices.some((choice) => choice.fundingSource !== 'Platform')) return;
-	return choices.find(
-		(choice) => choice.provider === status.provider && choice.model === status.model
-	);
-}
-
 export function sameSelection(choice: Selection, selected?: Partial<Selection>) {
 	return (
 		choice.provider === selected?.provider &&

@@ -68,3 +68,12 @@ it('keeps checked links inactive on global pages without opening a workspace ass
 	expect(links.some((link) => link.path === base + '?view=members')).toBe(true);
 	expect(links.some((link) => link.active || link.panel)).toBe(false);
 });
+
+it('shows only the live chat for the same workspace on an account page', () => {
+	const account = new URL('https://localhost/settings');
+	const grant = { available: true, tabOpen: false, tenantId: owner.tenantId };
+	expect(workspaceLinks(owner, account, grant).some((item) => item.panel)).toBe(true);
+	expect(
+		workspaceLinks(owner, account, { ...grant, tenantId: 'different' }).some((item) => item.panel)
+	).toBe(false);
+});

@@ -22,7 +22,7 @@ export interface WorkspaceLink {
 export function workspaceLinks(
 	workspace: WorkspaceAccess | undefined,
 	url: Pick<URL, 'pathname' | 'hash'> & { searchParams: Pick<URLSearchParams, 'get'> },
-	assistant?: { available: boolean; tabOpen: boolean },
+	assistant?: { available: boolean; tenantId?: string; tabOpen: boolean },
 	renderedView?: string
 ): WorkspaceLink[] {
 	if (!workspace) return [];
@@ -62,7 +62,7 @@ export function workspaceLinks(
 				active: view === 'audit'
 			}
 		);
-	if (local && assistant?.available)
+	if (assistant?.available && (local || assistant.tenantId === workspace.tenantId))
 		links.push({
 			label: m.nav_assistant,
 			icon: Sparkles,

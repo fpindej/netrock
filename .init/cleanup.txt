@@ -169,7 +169,15 @@ docs/sessions/2026-12-26-appearance.md
 docs/sessions/2026-12-26-audit-log.md
 docs/sessions/2026-12-27-security-assurance.md
 docs/sessions/2026-12-27-workspace-release.md
+docs/sessions/2026-12-28-assistant-chats.md
 docs/sessions/2026-12-28-workspace-funding.md
+docs/sessions/assets/2026-12-28-assistant-chats/composer-1440-en.png
+docs/sessions/assets/2026-12-28-assistant-chats/picker-320-cs.png
+docs/sessions/assets/2026-12-28-assistant-chats/resume-settings-320.png
+docs/sessions/assets/2026-12-28-assistant-chats/saved-history-320.png
+docs/sessions/assets/2026-12-28-assistant-chats/settings-overlap.png
+docs/sessions/assets/2026-12-28-assistant-chats/settings-reveal.png
+docs/sessions/assets/2026-12-28-assistant-chats/workspace-confirm-320.png
 docs/sessions/assets/2026-12-28-workspace-funding/funding-owner-1440.png
 docs/sessions/assets/2026-12-28-workspace-funding/funding-owner-320.png
 docs/sessions/2026-12-28-workspace-hierarchy.md

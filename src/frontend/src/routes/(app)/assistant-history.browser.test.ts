@@ -107,7 +107,7 @@ function chat(title: string, index: number): AssistantConversation {
 	};
 }
 
-function fixture(keys = true, account = user) {
+function fixture(keys = true, account = user, catalog = status) {
 	const rows = ['Protecting my account', 'Recent sign-ins', 'Changing my profile photo'].map(chat);
 	const ok = (data: unknown) => ({ data, response: new Response() });
 	client.GET.mockImplementation(
@@ -118,11 +118,17 @@ function fixture(keys = true, account = user) {
 				case '/api/users/me':
 					return ok(account);
 				case base + 'status':
-					return ok(status);
+					return ok(catalog);
 				case base + 'personal-keys':
 					return ok({
 						allowed: true,
-						keys: keys ? [{ provider: 'Gateway', revision, usable: true }] : []
+						keys: keys
+							? Object.keys(catalog.personalModels ?? {}).map((provider) => ({
+									provider,
+									revision,
+									usable: true
+								}))
+							: []
 					});
 				case list:
 					return ok({ retentionDays: 30, conversations: structuredClone(rows) });
@@ -173,20 +179,20 @@ afterEach(() => {
 	}
 });
 
-function renderWorkspace(account = user) {
+function renderWorkspace(account = user, catalog = status) {
 	return render(Workspace, {
 		user: account,
 		workspace,
 		destinations: [workspace],
 		assistantAvailable: true,
-		assistantStatus: status
+		assistantStatus: catalog
 	});
 }
 
-async function show(keys = true, width = 1440, account = user) {
+async function show(keys = true, width = 1440, account = user, catalog = status) {
 	await page.viewport(width, width === 1440 ? 900 : 740);
-	fixture(keys, account);
-	const screen = await renderWorkspace(account);
+	fixture(keys, account, catalog);
+	const screen = await renderWorkspace(account, catalog);
 	const button = (name: string) => screen.getByRole('button', { name, exact: true });
 	await button(m.assistant_help_open()).click();
 	const chats = button(m.assistant_chat_history());
@@ -208,18 +214,19 @@ async function capture(name: string) {
 	const dialog = page.getByRole('dialog').element();
 	expect(dialog.scrollWidth).toBe(dialog.clientWidth);
 	expect(dialog.scrollHeight).toBe(dialog.clientHeight);
+	// Measure the settled menu, including contrast after the opening animation.
+	await document.fonts.ready;
+	await Promise.allSettled(
+		document
+			.getAnimations()
+			.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+			.map((a) => a.finished)
+	);
 	if (innerWidth === 375) {
 		const { violations } = await axe.run(dialog);
 		expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
 	}
 	if (import.meta.env.VITE_WORKSPACE_SCREENSHOTS === '1') {
-		await document.fonts.ready;
-		await Promise.allSettled(
-			document
-				.getAnimations()
-				.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
-				.map((a) => a.finished)
-		);
 		await page.screenshot({ path: '../../../test-results/workspace/' + name + '.png' });
 	}
 }
@@ -230,9 +237,12 @@ it('creates a saved chat, selects a personal source and pins it after the first 
 	await button('New saved chat').click();
 	const composer = screen.getByLabelText(m.assistant_help_questionLabel());
 	await expect.element(composer).toHaveFocus();
-	await expect.element(screen.getByRole('heading', { name: 'Saved chat' })).toBeVisible();
-	await model.selectOptions(screen.getByRole('option', { name: /My key/ }));
+	await expect.element(screen.getByText('Saved chat', { exact: true })).toBeVisible();
+	await model.click();
+	await screen.getByRole('option', { name: /My key/ }).click();
 	await ask('Where do I set up 2FA?');
+	expect(client.POST).toHaveBeenCalledOnce();
+	await button(m.assistant_model_charge()).click();
 	await expect.element(screen.getByText(answer)).toBeVisible();
 	expect(client.GET).toHaveBeenCalledWith(
 		base + 'personal-keys',
@@ -271,9 +281,8 @@ it('creates a saved chat, selects a personal source and pins it after the first 
 	await expect.element(composer).toHaveFocus();
 	await expect.element(model).toBeEnabled();
 	await expect.element(screen.getByText(answer)).not.toBeInTheDocument();
-	await model.selectOptions(
-		screen.getByRole('option', { name: 'Platform key · Gateway / Atlas', exact: true })
-	);
+	await model.click();
+	await screen.getByRole('option', { name: /Atlas Gateway Platform key/ }).click();
 	await ask('Which page has my settings?');
 	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(3));
 	const body = client.POST.mock.calls[2]![1].body;
@@ -288,15 +297,14 @@ it('creates a saved chat, selects a personal source and pins it after the first 
 	expect(body).not.toHaveProperty('conversationId');
 });
 
-it('requires a payer and submits the exact selected workspace key', async () => {
-	const { screen, model, ask } = await show();
-	await ask('Who pays?');
-	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_chat_no_model());
-	expect(client.POST).not.toHaveBeenCalled();
-	await model.selectOptions(
-		screen.getByRole('option', { name: 'Workspace key · Gateway / Atlas' })
-	);
+it('lets the member change the platform default to the exact workspace connection', async () => {
+	const { screen, model, ask, button } = await show();
+	await expect.poll(() => model.element().textContent).toContain('Platform key');
+	await model.click();
+	await screen.getByRole('option', { name: /Atlas Gateway Workspace key/ }).click();
 	await ask('How can I sign in?');
+	expect(client.POST).not.toHaveBeenCalled();
+	await button(m.assistant_model_workspaceCharge()).click();
 	await expect.element(screen.getByText(answer)).toBeVisible();
 	expect(client.POST).toHaveBeenCalledOnce();
 	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
@@ -317,6 +325,7 @@ it('requires explicit consent once to resume a workspace chat after a rotation',
 	expect(client.POST).not.toHaveBeenCalled();
 	await button('Use current key').click();
 	await ask('First question');
+	await button(m.assistant_model_workspaceCharge()).click();
 	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
 	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
 		fundingSource: 'Workspace',
@@ -343,6 +352,8 @@ it('asks again if the workspace key changes after a reply and again before sendi
 	await button('Use current key').click();
 	await composer.fill('First question');
 	await userEvent.keyboard('{Enter}');
+	expect(client.POST).not.toHaveBeenCalled();
+	await button(m.assistant_model_workspaceCharge()).click();
 	await expect.element(composer).toHaveValue('');
 
 	await rotate('00000000-0000-0000-0000-000000000007');
@@ -355,6 +366,8 @@ it('asks again if the workspace key changes after a reply and again before sendi
 	await button('Use current key').click();
 	await composer.click();
 	await userEvent.keyboard('{Enter}');
+	expect(client.POST).toHaveBeenCalledOnce();
+	await button(m.assistant_model_workspaceCharge()).click();
 	await expect.element(composer).toHaveValue('');
 	expect(client.POST).toHaveBeenCalledTimes(2);
 	expect(client.POST.mock.calls[1]![1].body).toMatchObject({
@@ -376,6 +389,7 @@ it('does not retry a cancelled credential change before reloading the saved chat
 			)
 	);
 	await ask('Check access');
+	await button(m.assistant_model_workspaceCharge()).click();
 	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
 	await button('Cancel').click();
 	await expect.element(screen.getByText(m.assistant_chat_reopen())).toBeVisible();
@@ -507,13 +521,11 @@ it('keeps the answer and composer reachable in a short landscape workspace', asy
 	await input.fill('a'.repeat(850));
 	const transcript = document.getElementById('assistant-help-hint')!.parentElement!;
 	expect(transcript.clientHeight).toBeGreaterThanOrEqual(160);
-	await screen
-		.getByLabelText(m.admin_assistant_modelLabel(), { exact: true })
-		.selectOptions(
-			screen.getByRole('option', { name: m.assistant_chat_workspace() + ' · Gateway / Atlas' })
-		);
+	await screen.getByRole('combobox', { name: m.admin_assistant_modelLabel() }).click();
+	await screen.getByRole('option', { name: new RegExp(m.assistant_chat_workspace()) }).click();
 	await input.fill('Question');
 	await userEvent.keyboard('{Enter}');
+	await screen.getByRole('button', { name: m.assistant_model_workspaceCharge() }).click();
 	const reply = screen.getByText(answer);
 	await expect.element(reply).toBeVisible();
 	expect(client.POST).toHaveBeenCalledWith(
@@ -540,4 +552,443 @@ it('keeps the answer and composer reachable in a short landscape workspace', asy
 	await capture('assistant-landscape');
 	await input.click();
 	await expect.element(input).toHaveFocus();
+});
+
+const haiku = 'claude-haiku-4-5-20251001';
+const personal: AssistantStatus = {
+	...status,
+	workspaceModels: {},
+	models: {},
+	provider: 'Anthropic',
+	model: 'claude-opus-4-6',
+	personalModels: { Anthropic: ['claude-opus-4-6', haiku, 'claude-sonnet-4-6'] }
+};
+
+it.each([
+	[320, 660, 'cs', true, false],
+	[375, 740, 'en', false, true],
+	[568, 320, 'cs', true, false],
+	[768, 900, 'en', true, false],
+	[1024, 768, 'cs', false, true],
+	[1440, 900, 'en', false, true],
+	[1440, 900, 'cs', false, false],
+	[2560, 1200, 'cs', true, true]
+] as const)(
+	'uses the footer picker with a keyboard at %ix%i %s dark=%s expanded=%s',
+	async (width, height, locale, dark, expanded) => {
+		await page.viewport(width, height);
+		overwriteGetLocale(() => locale);
+		document.documentElement.classList.toggle('dark', dark);
+		if (expanded) {
+			route.route = { id: '/(app)/t/[tenantId]/assistant' };
+			route.url = new URL('http://localhost/t/' + tenantId + '/assistant');
+		}
+		fixture(true, user, personal);
+		const screen = await renderWorkspace(user, personal);
+		if (!expanded) await screen.getByRole('button', { name: m.assistant_help_open() }).click();
+		const picker = screen.getByRole('combobox', { name: m.admin_assistant_modelLabel() });
+		await expect.poll(() => picker.element().textContent).toContain('Claude Haiku 4.5');
+		await expect.poll(() => picker.element().textContent).toContain(m.assistant_chat_personal());
+		await expect.element(picker).toBeEnabled();
+		expect(picker.element().closest('form')).not.toBeNull();
+		expect(picker.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		if (width >= 1440 && expanded)
+			await expect
+				.element(screen.getByText('Protecting my account', { exact: true }))
+				.toBeVisible();
+		await capture('composer-' + width + '-' + locale);
+		(picker.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		const listbox = screen.getByRole('listbox');
+		await expect.element(listbox).toBeVisible();
+		await expect.poll(() => listbox.element().textContent).toContain('Claude Sonnet 4.6');
+		await expect.poll(() => listbox.element().textContent).toContain(m.assistant_model_expensive());
+		await capture('picker-' + width + '-' + locale);
+		const bounds = listbox.element().getBoundingClientRect();
+		const panel = screen.getByRole('dialog').element().getBoundingClientRect();
+		expect(bounds.top).toBeGreaterThanOrEqual(panel.top - 1);
+		expect(bounds.left).toBeGreaterThanOrEqual(panel.left - 1);
+		expect(bounds.right).toBeLessThanOrEqual(panel.right + 1);
+		expect(bounds.bottom).toBeLessThanOrEqual(panel.bottom + 1);
+		await userEvent.keyboard('{Escape}');
+		await expect.element(picker).toHaveFocus();
+		await userEvent.keyboard('{Enter}{ArrowDown}{Enter}');
+		await expect.poll(() => picker.element().textContent).toContain('Claude Sonnet 4.6');
+		await expect.poll(() => picker.element().textContent).toContain(m.assistant_model_expensive());
+		expect(client.POST).not.toHaveBeenCalled();
+	}
+);
+
+it('preserves a temporary draft and messages across saved chats without persisting them', async () => {
+	const { screen, chats, button, ask } = await show();
+	await ask('Only in memory');
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	await input.fill('My draft');
+	await chats.click();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(input).toHaveValue('My draft');
+	await chats.click();
+	await button(m.assistant_chat_new()).click();
+	await expect.element(input).toHaveValue('');
+	await expect.element(screen.getByText('Only in memory')).not.toBeInTheDocument();
+	expect(client.POST.mock.calls[1]?.[1]).not.toHaveProperty('body');
+	await input.fill('A different draft');
+	await chats.click();
+	await button(m.assistant_chat_resume()).click();
+	await expect.element(input).toHaveValue('My draft');
+	await expect.element(screen.getByText('Only in memory')).toBeVisible();
+	expect(client.POST).toHaveBeenCalledTimes(2);
+});
+
+it('explains unavailable history without requesting any saved chats', async () => {
+	const catalog = { ...status, historyEnabled: false };
+	await page.viewport(1440, 900);
+	route.route = { id: '/(app)/t/[tenantId]/assistant' };
+	route.url = new URL('http://localhost/t/' + tenantId + '/assistant');
+	fixture(true, user, catalog);
+	const screen = await renderWorkspace(user, catalog);
+	await screen.getByRole('button', { name: m.assistant_chat_history() }).click();
+	await expect.element(screen.getByText(m.assistant_chat_unavailable())).toBeVisible();
+	await capture('history-unavailable');
+	expect(client.GET.mock.calls.some(([path]) => path === list)).toBe(false);
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('waits for keys, distinguishes failed reads from missing credentials and retries without charging', async () => {
+	await page.viewport(375, 720);
+	fixture(true, user, personal);
+	const screen = await renderWorkspace(user, personal);
+	const original = client.GET.getMockImplementation()!;
+	const deferred = Promise.withResolvers<{ response: Response }>();
+	let reads = 0;
+	client.GET.mockImplementation(async (path: string, options: unknown) => {
+		if (path !== base + 'personal-keys') return original(path, options);
+		if (++reads === 1) return deferred.promise;
+		return original(path, options);
+	});
+	await screen.getByRole('button', { name: m.assistant_help_open() }).click();
+	await expect.element(screen.getByText(m.assistant_model_loading())).toBeVisible();
+	await expect.element(screen.getByText(m.assistant_model_missing())).not.toBeInTheDocument();
+	deferred.resolve({ response: new Response(null, { status: 503 }) });
+	await expect.element(screen.getByText(m.assistant_keys_loadError())).toBeVisible();
+	await expect.element(screen.getByText(m.assistant_model_missing())).not.toBeInTheDocument();
+	await screen.getByRole('button', { name: m.assistant_help_retry() }).click();
+	await expect.element(screen.getByText('Claude Haiku 4.5')).toBeVisible();
+	await expect.element(screen.getByText(m.assistant_keys_loadError())).not.toBeInTheDocument();
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('keeps the selected personal revision unavailable after rotation instead of rebinding on reopen', async () => {
+	const { screen, button, model } = await show();
+	await model.click();
+	await screen.getByRole('option', { name: /My key/ }).click();
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	await input.fill('My question');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(button(m.assistant_model_cancel())).toHaveFocus();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(input).toHaveFocus();
+	await button(m.assistant_help_close()).click();
+	const original = client.GET.getMockImplementation()!;
+	client.GET.mockImplementation(async (path: string, options: unknown) =>
+		path === base + 'personal-keys'
+			? {
+					response: new Response(),
+					data: { allowed: true, keys: [{ provider: 'Gateway', revision: id, usable: true }] }
+				}
+			: original(path, options)
+	);
+	await button(m.assistant_help_open()).click();
+	await expect.element(screen.getByText(m.assistant_model_lost())).toBeVisible();
+	await expect.element(input).toHaveValue('My question');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_chat_no_model());
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('shows request limits separately and keeps local commands free at the limit', async () => {
+	const catalog = { ...personal, usedToday: 20 };
+	await page.viewport(375, 720);
+	fixture(true, user, catalog);
+	const screen = await renderWorkspace(user, catalog);
+	await screen.getByRole('button', { name: m.assistant_help_open() }).click();
+	await screen.getByRole('button', { name: m.assistant_help_external() }).click();
+	await expect
+		.element(screen.getByText(m.assistant_chat_usage({ used: 20, limit: 20 })))
+		.toBeVisible();
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	await input.fill('Question');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_chat_limited());
+	await input.fill('Open Settings');
+	await userEvent.keyboard('{Enter}');
+	await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/settings'));
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('confirms workspace billing once and sends the exact workspace connection on every turn', async () => {
+	const catalog = {
+		...status,
+		models: {},
+		premiumModels: { Gateway: ['Premium alias'] },
+		workspaceModels: { Gateway: ['Premium alias', 'Atlas'] }
+	};
+	const { screen, button, ask, model } = await show(true, 320, user, catalog);
+	await expect.poll(() => model.element().textContent).toContain('Atlas');
+	await expect.poll(() => model.element().textContent).toContain('Workspace key');
+	await ask('Synthetic question');
+	await expect.element(button(m.assistant_model_cancel())).toHaveFocus();
+	await capture('workspace-confirm-320');
+	expect(client.POST).not.toHaveBeenCalled();
+	await button(m.assistant_model_workspaceCharge()).click();
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	await ask('Another question');
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
+	for (const [, init] of client.POST.mock.calls) {
+		expect(init.body).toMatchObject({
+			fundingSource: 'Workspace',
+			credentialRevision: catalog.workspaceKeyRevisions!.Gateway,
+			model: 'Atlas',
+			provider: 'Gateway'
+		});
+		expect(init.body).not.toHaveProperty('personalKeyRevision');
+	}
+});
+
+it('does not default to a premium or restricted alias and keeps long labels inside the phone', async () => {
+	const provider = 'SyntheticProvider'.repeat(4);
+	const modelName = 'SyntheticModel'.repeat(6);
+	const catalog = {
+		...status,
+		models: { [provider]: [modelName, 'Restricted'] },
+		platformKeyRevisions: { [provider]: revision },
+		personalModels: {},
+		workspaceModels: {},
+		premiumModels: { [provider]: [modelName] },
+		restrictedModels: { [provider]: ['Restricted'] }
+	};
+	const { screen, model, ask } = await show(true, 320, user, catalog);
+	await expect.poll(() => model.element().textContent).toContain(m.assistant_model_choose());
+	await ask('No model yet');
+	expect(client.POST).not.toHaveBeenCalled();
+	await model.click();
+	await screen.getByRole('option', { name: /SyntheticModel/ }).click();
+	await expect.poll(() => model.element().textContent).toContain(m.assistant_model_expensive());
+	const form = model.element().closest('form')!;
+	expect(form.scrollWidth).toBe(form.clientWidth);
+	await ask('Read the long answer');
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+		provider,
+		model: modelName,
+		fundingSource: 'Platform'
+	});
+});
+
+it('never renders a late history result when access was revoked during the request', async () => {
+	const { chats } = await show();
+	const original = client.GET.getMockImplementation()!;
+	const delay = Promise.withResolvers<void>();
+	let revoked = false;
+	client.GET.mockImplementation(async (path: string, options: unknown) => {
+		if (path === list) await delay.promise;
+		if (path === base + 'status' && revoked)
+			return { data: { ...status, historyEnabled: false }, response: new Response() };
+		return original(path, options);
+	});
+	await chats.click();
+	await vi.waitFor(() => expect(client.GET.mock.calls.some(([path]) => path === list)).toBe(true));
+	revoked = true;
+	delay.resolve();
+	await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+	expect(document.body.textContent).not.toContain('Protecting my account');
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('keeps long replies scrollable without moving the composer or page', async () => {
+	const { screen, ask } = await show(true, 375);
+	const text = 'A long synthetic answer. '.repeat(240);
+	client.POST.mockImplementationOnce(async () => {
+		const response = new Response(
+			JSON.stringify({ delta: text }) + '\n' + JSON.stringify({ model: 'Atlas' }) + '\n'
+		);
+		return { data: response.body, response };
+	});
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	const top = input.element().getBoundingClientRect().top;
+	await ask('Synthetic question');
+	await expect.element(screen.getByText(/A long synthetic answer/)).toBeVisible();
+	const transcript = document.getElementById('assistant-help-hint')!.parentElement!;
+	expect(transcript.scrollHeight).toBeGreaterThan(transcript.clientHeight * 2);
+	transcript.scrollTop = transcript.scrollHeight;
+	await vi.waitFor(() => expect(transcript.scrollTop).toBeGreaterThan(0));
+	expect(input.element().getBoundingClientRect().top).toBe(top);
+	expect(window.scrollY).toBe(0);
+});
+
+it.each(['missing', 'denied', 'empty'])(
+	'distinguishes %s model availability without a payment prompt',
+	async (reason) => {
+		const catalog = reason === 'empty' ? { ...personal, personalModels: {} } : personal;
+		await page.viewport(375, 720);
+		fixture(false, user, catalog);
+		const screen = await renderWorkspace(user, catalog);
+		if (reason === 'denied') {
+			const original = client.GET.getMockImplementation()!;
+			client.GET.mockImplementation(async (path: string, options: unknown) =>
+				path === base + 'personal-keys'
+					? { data: { allowed: false, keys: [] }, response: new Response() }
+					: original(path, options)
+			);
+		}
+		await screen.getByRole('button', { name: m.assistant_help_open() }).click();
+		const message =
+			reason === 'empty'
+				? m.assistant_model_empty()
+				: reason === 'missing'
+					? m.assistant_model_missing()
+					: m.assistant_model_denied();
+		await expect.element(screen.getByRole('dialog').getByText(message)).toBeVisible();
+		await expect.element(screen.getByRole('combobox', { name: 'Model' })).toBeDisabled();
+		expect(client.POST).not.toHaveBeenCalled();
+	}
+);
+
+it('requires a new confirmation after a second personal rotation before the first paid send', async () => {
+	const { screen, button, ask, chats } = await show();
+	const original = client.GET.getMockImplementation()!;
+	const pinned = '00000000-0000-0000-0000-000000000008';
+	let activeRevision = revision;
+	client.GET.mockImplementation(async (path: string, options: unknown) => {
+		const result = await original(path, options);
+		if (path === detail)
+			return {
+				...result,
+				data: { ...result.data, credentialRevision: pinned, fundingSource: 'Personal' }
+			};
+		if (path === base + 'personal-keys')
+			return {
+				...result,
+				data: {
+					allowed: true,
+					keys: [{ provider: 'Gateway', revision: activeRevision, usable: true }]
+				}
+			};
+		return result;
+	});
+	await chats.click();
+	await screen.getByText('Protecting my account', { exact: true }).click();
+	await button(m.assistant_chat_accept()).click();
+	await ask('Check access');
+	activeRevision = id;
+	await button(m.assistant_model_charge()).click();
+	await expect.element(button(m.assistant_chat_accept())).toBeVisible();
+	expect(client.POST).not.toHaveBeenCalled();
+	await button(m.assistant_chat_accept()).click();
+	await ask('Check access');
+	await button(m.assistant_model_charge()).click();
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+	expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+		previousCredentialRevision: pinned,
+		credentialRevision: id,
+		fundingSource: 'Personal'
+	});
+});
+
+it.each(['lost completion', 'history conflict', 'cancelled delivery'])(
+	'reloads a saved chat after %s without repeating a paid submission',
+	async (reason) => {
+		const { screen, chats, button, ask } = await show();
+		const original = client.GET.getMockImplementation()!;
+		await chats.click();
+		await screen.getByText('Recent sign-ins', { exact: true }).click();
+		await button(m.assistant_chat_accept()).click();
+		client.POST.mockImplementationOnce(async () => {
+			if (reason === 'cancelled delivery')
+				return { data: new ReadableStream(), response: new Response() };
+			if (reason === 'history conflict')
+				return {
+					response: new Response(null, { status: 409 }),
+					error: { code: 'assistant_history_conflict' }
+				};
+			const response = new Response('{"delta":"Provisional"}\n');
+			return { response, data: response.body };
+		});
+		await ask('Paid question');
+		await button(m.assistant_model_workspaceCharge()).click();
+		if (reason === 'cancelled delivery') {
+			await vi.waitFor(() => expect(client.POST).toHaveBeenCalledOnce());
+			await button(m.assistant_help_cancel()).click();
+		}
+		const reload = button(m.assistant_chat_reload());
+		await expect.element(reload).toBeVisible();
+		await expect.element(button(m.assistant_help_retry())).not.toBeInTheDocument();
+		client.GET.mockImplementation(async (path: string, options: unknown) => {
+			const result = await original(path, options);
+			if (path !== detail) return result;
+			const data = result.data;
+			return {
+				...result,
+				data: {
+					...data,
+					credentialRevision: status.workspaceKeyRevisions!.Gateway,
+					turnCount: 2,
+					turns: [
+						...data.turns,
+						{ ...data.turns[0], question: 'Paid question', answer: 'Already committed' }
+					]
+				}
+			};
+		});
+		await reload.click();
+		await expect.element(screen.getByText('Already committed')).toBeVisible();
+		await expect.element(screen.getByLabelText(m.assistant_help_questionLabel())).toHaveValue('');
+		await expect.element(button(m.assistant_chat_accept())).not.toBeInTheDocument();
+		expect(client.POST).toHaveBeenCalledOnce();
+	}
+);
+
+it('allows a verified platform selection while refreshing unrelated personal keys', async () => {
+	const { button, model, ask, screen } = await show();
+	await expect.poll(() => model.element().textContent).toContain('Platform key');
+	await button(m.assistant_help_close()).click();
+	const original = client.GET.getMockImplementation()!;
+	const delay = Promise.withResolvers<void>();
+	client.GET.mockImplementation(async (path: string, options: unknown) => {
+		if (path === base + 'personal-keys') await delay.promise;
+		return original(path, options);
+	});
+	try {
+		await button(m.assistant_help_open()).click();
+		await ask('Quick follow-up');
+		await expect.element(screen.getByText(answer)).toBeVisible();
+		expect(client.POST).toHaveBeenCalledOnce();
+		expect(client.POST.mock.calls[0]![1].body).toMatchObject({
+			fundingSource: 'Platform',
+			credentialRevision: status.platformKeyRevisions!.Anthropic
+		});
+	} finally {
+		delay.resolve();
+	}
+});
+
+it('returns to the temporary draft when a saved conversation expires during recovery', async () => {
+	const { screen, chats, button, ask } = await show();
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	await input.fill('Keep this draft');
+	await chats.click();
+	await screen.getByText('Recent sign-ins', { exact: true }).click();
+	await button(m.assistant_chat_accept()).click();
+	client.POST.mockRejectedValueOnce(new Error('Lost delivery'));
+	await ask('Check access');
+	await button(m.assistant_model_workspaceCharge()).click();
+	const original = client.GET.getMockImplementation()!;
+	client.GET.mockImplementation(async (path: string, options: unknown) =>
+		path === detail ? { response: new Response(null, { status: 404 }) } : original(path, options)
+	);
+	await button(m.assistant_chat_reload()).click();
+	await expect.element(input).toHaveValue('Keep this draft');
+	await expect.element(screen.getByText(m.assistant_chat_missing())).toBeVisible();
+	expect(client.POST).toHaveBeenCalledOnce();
 });

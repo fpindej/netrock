@@ -77,9 +77,11 @@ Choose one view from the user's permitted destinations. Check platform operation
 
 ## Assistant
 
-- Use a floating panel about 400px wide on desktop and a full screen on phones. Show the selected provider and model when configured. Start the transcript with the privacy disclosure. Let users remove attached page context before sending.
+- Use a floating panel about 400px wide on desktop and a full screen on phones. Show the workspace in the header. Keep the model picker beside Send with a readable name, payer and any higher-cost warning. Group options by provider and payer. Ask for explicit confirmation before charging a personal key.
+- Show a short greeting and starter questions on an empty chat. Identify temporary or saved mode and disclose external processing above the composer. Let users inspect sharing details, remove page context and check request usage before sending.
+- Show recent chats alongside the conversation when the expanded view has room. Otherwise open History inside the same panel. Explain retention before creating a saved chat and never copy temporary exchanges into it.
 - Measure the space inside the dialog. Below 30rem of available height, let the entire conversation scroll together so the header and composer cannot squeeze out the transcript. In taller panels the transcript scrolls independently. Keep the underlying workspace still.
-- Expand opens the Assistant tab inside the workspace. The sidebar stays available, and phones keep the navigation bar. Switching pages keeps the chat and draft in memory. Closing the tab returns to the original page.
+- Expand opens the Assistant tab inside the workspace. The sidebar stays available, and phones keep the navigation bar. When navigating to Home, Settings or Profile, hide the chat until the original account and workspace membership pass fresh checks. Return to the panel on desktop or offer Resume chat on phones. Let desktop users minimize the panel and resume on the same page. Minimize if the panel covers a newly focused keyboard control. Leave focus on that control and keep the panel open during ordinary scrolling. Closing the tab returns to the original page. Discard private state on access loss or a change of workspace or membership.
 
 The platform switch defaults to off. Only an authorized operator can change it at runtime. Check access on the server for every request and stop active responses when disabled. This applies to personal credentials too. Search, navigation and native workflows remain usable independently.
 

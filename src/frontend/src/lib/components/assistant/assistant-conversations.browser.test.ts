@@ -34,7 +34,7 @@ it('keeps focus on the active row when renaming, cancelling or confirming a dele
 		expect.objectContaining({ params: { path: workspace }, cache: 'no-store' })
 	);
 	await expect.element(screen.getByRole('textbox')).toHaveFocus();
-	await cancel.click();
+	await userEvent.keyboard('{Escape}');
 	await expect.element(rename).toHaveFocus();
 	const del = button('Delete Recent sign-ins');
 	await del.click();
@@ -51,4 +51,45 @@ it('keeps focus on the active row when renaming, cancelling or confirming a dele
 		'/api/v1/t/{tenantId}/assistant/history/{expectedMembershipId}/{id}',
 		expect.objectContaining({ params: { path: { ...workspace, id: row.id } } })
 	);
+});
+
+it('ignores a late conversation that finishes after leaving history', async () => {
+	const request = Promise.withResolvers<Awaited<ReturnType<typeof browserClient.GET>>>();
+	const get = vi
+		.spyOn(browserClient, 'GET')
+		.mockResolvedValueOnce(history())
+		.mockReturnValueOnce(request.promise);
+	const select = vi.fn();
+	const screen = await render(AssistantConversations, {
+		workspace,
+		select,
+		verify: async () => true
+	});
+	await screen.getByText(row.title, { exact: true }).click();
+	await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+	screen.unmount();
+	request.resolve({ response: new Response(), data: row } as unknown as Awaited<
+		ReturnType<typeof browserClient.GET>
+	>);
+	await request.promise;
+	expect(select).not.toHaveBeenCalled();
+});
+
+it('filters a long history locally and clears the search on Escape', async () => {
+	const rows = Array.from({ length: 10 }, (_, i) => ({
+		...row,
+		id: row.id.slice(0, -1) + i,
+		title: 'Sample chat ' + i
+	}));
+	const get = vi.spyOn(browserClient, 'GET').mockResolvedValue(history(rows));
+	const screen = await render(AssistantConversations, { workspace, select: vi.fn() });
+	const input = screen.getByRole('searchbox', { name: 'Search chat titles' });
+	await input.fill('CHAT 4');
+	await expect.element(screen.getByText('Sample chat 4', { exact: true })).toBeVisible();
+	await expect.element(screen.getByText('Sample chat 3', { exact: true })).not.toBeInTheDocument();
+	await input.fill('nothing');
+	await expect.element(screen.getByText('No matching chats.')).toBeVisible();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(screen.getByText('Sample chat 3', { exact: true })).toBeVisible();
+	expect(get).toHaveBeenCalledOnce();
 });

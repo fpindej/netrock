@@ -39,4 +39,8 @@ public sealed record UpdateAssistantWorkspacePolicyRequest(
 /// <param name="MemberCeiling">Maximum daily per-account budget after platform restrictions.</param>
 public sealed record AssistantWorkspacePolicyResponse(Guid MembershipId, Guid Revision, bool IsEnabled,
     bool PersonalKeysEnabled, bool HistoryEnabled, int? WorkspaceLimit, int? MemberLimit,
-    int WorkspaceCeiling, int MemberCeiling);
+    int WorkspaceCeiling, int MemberCeiling)
+{
+    /// <summary>Deployment opt-in for saved chats, independent of workspace policy and member grants.</summary>
+    public bool DeploymentHistoryEnabled { get; init; }
+}

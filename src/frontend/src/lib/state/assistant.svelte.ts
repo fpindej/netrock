@@ -46,29 +46,37 @@ export class AssistantAccess {
 		try {
 			const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(8000)]);
 			// A different account in another tab can also hold assistant.use.
-			const [identity, status] = await Promise.all([
-				browserClient.GET('/api/users/me', { signal, cache: 'no-store' }),
-				browserClient.GET('/api/v1/t/{tenantId}/assistant/status', {
-					params: { path: { tenantId: this.tenantId } },
-					signal,
-					cache: 'no-store'
-				})
+			// Act on either denial immediately, even when the other request is still in flight.
+			const failed = (response: Response) => {
+				if (!response.ok) this.deny(![401, 403, 404].includes(response.status));
+				return !response.ok;
+			};
+			const [, status] = await Promise.all([
+				browserClient
+					.GET('/api/users/me', { signal, cache: 'no-store' })
+					.then(({ data, response }) => {
+						if (!failed(response) && data?.id !== this.userId) this.deny();
+					}),
+				browserClient
+					.GET('/api/v1/t/{tenantId}/assistant/status', {
+						params: { path: { tenantId: this.tenantId } },
+						signal,
+						cache: 'no-store'
+					})
+					.then(({ data, response }) => {
+						if (
+							!failed(response) &&
+							(data?.isAvailable !== true || this.policy !== assistantPolicy(data))
+						)
+							this.deny();
+						return data;
+					})
 			]);
-			const wrongUser = identity.response.ok && identity.data?.id !== this.userId;
-			const disabled = status.response.ok && status.data?.isAvailable !== true;
-			const forbidden = [identity.response, status.response].some((r) =>
-				[401, 403, 404].includes(r.status)
-			);
-			const changed =
-				this.policy && status.response.ok && this.policy !== assistantPolicy(status.data);
-			if (wrongUser || disabled || forbidden || changed) this.deny();
-			else if (!identity.response.ok || !status.response.ok) this.deny(true);
-			else {
-				this.usedToday = status.data?.usedToday;
-				this.sharedLimitReached = status.data?.sharedLimitReached;
-				this.userLimit = status.data?.userLimit;
-				return this.available;
-			}
+			if (signal.aborted || !status) return false;
+			this.usedToday = status.usedToday;
+			this.sharedLimitReached = status.sharedLimitReached;
+			this.userLimit = status.userLimit;
+			return true;
 		} catch {
 			// Hide all controls until a new check succeeds.
 			this.deny(true);

@@ -460,7 +460,7 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 	const user = account('member');
 
 	let available = true;
-	get.mockImplementation((path: string) => {
+	get.mockImplementation(async (path: string) => {
 		if (path === '/api/v1/t/{tenantId}/authority')
 			return { data: workspace, response: new Response() };
 		if (path === '/api/users/me') return { data: user, response: new Response() };
@@ -2008,6 +2008,7 @@ it.each([
 		isEnabled: true,
 		personalKeysEnabled: false,
 		historyEnabled: true,
+		deploymentHistoryEnabled: width === 1440,
 		workspaceCeiling: 250,
 		memberCeiling: 20,
 		workspaceLimit: null,
@@ -2023,6 +2024,18 @@ it.each([
 	expect(root.scrollWidth).toBe(width);
 	expect(content().scrollWidth).toBe(content().clientWidth);
 	await checkAccessibility();
+	await expect
+		.element(
+			screen.getByText(
+				assistantPolicy.deploymentHistoryEnabled
+					? m.workspace_history_enabled()
+					: m.workspace_history_deployment()
+			)
+		)
+		.toBeVisible();
+	await expect
+		.element(screen.getByRole('switch', { name: m.workspace_policy_history() }))
+		.toBeChecked();
 	await capture('workspace-policy-' + width);
 	const save = screen.getByRole('button', { name: m.workspace_policy_save() });
 	await expect.element(save).toBeDisabled();
@@ -2097,7 +2110,7 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 		};
 		const base = '/api/v1/t/{tenantId}/assistant/';
 		let liveMember = memberId;
-		get.mockImplementation((path: string) => {
+		get.mockImplementation(async (path: string) => {
 			if (path === '/api/v1/t/{tenantId}/authority')
 				return { data: workspace, response: new Response() };
 			if (path === '/api/users/me') return { data: user, response: new Response() };
@@ -2139,7 +2152,8 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 			}
 			const panel = screen.getByRole('dialog', { name: m.assistant_help_title() });
 			await expect.element(panel).toBeVisible();
-			await screen.getByRole('button', { name: m.assistant_chat_history() }).click();
+			if (!expanded || width < 768)
+				await screen.getByRole('button', { name: m.assistant_chat_history() }).click();
 			await screen.getByRole('button', { name: 'New saved chat' }).click();
 			const params = { path: { tenantId: first, expectedMembershipId: memberId } };
 			expect(get).toHaveBeenCalledWith(
