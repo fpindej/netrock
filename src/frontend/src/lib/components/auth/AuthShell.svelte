@@ -9,18 +9,15 @@
 		children: Snippet;
 		extras?: Snippet;
 		cardClass?: string;
-		success?: boolean;
 	}
 
-	let { children, extras, cardClass, success = false }: Props = $props();
+	let { children, extras, cardClass }: Props = $props();
 </script>
 
 <main
 	class="relative flex min-h-svh flex-col items-center bg-background px-4 py-5 sm:py-8 landscape-short:py-3"
 >
-	<div
-		class={cn('my-auto w-full max-w-[27rem]', success ? 'animate-auth-exit' : 'animate-auth-enter')}
-	>
+	<div class="my-auto w-full max-w-[27rem]">
 		<div class="mb-3 flex items-center justify-between gap-2">
 			<div class="flex min-w-0 items-center gap-2 font-semibold tracking-tight">
 				<span

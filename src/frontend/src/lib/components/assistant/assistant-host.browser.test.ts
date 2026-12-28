@@ -106,12 +106,19 @@ it('opens one desktop panel from either trigger, restores focus and keeps the dr
 		expect.stringMatching(/^\/api\/v1\/assistant\//),
 		expect.anything()
 	);
+	const input = screen.getByLabelText('Your question');
+	await expect.element(input).toHaveFocus();
+	// The panel accepts input immediately. Only its final position depends on the entrance.
+	await Promise.all(
+		panel
+			.element()
+			.getAnimations()
+			.map((animation) => animation.finished)
+	);
 	const bounds = panel.element().getBoundingClientRect();
 	expect(bounds.width).toBe(400);
 	expect(bounds.right).toBe(1416);
 	expect(bounds.bottom).toBe(876);
-	const input = screen.getByLabelText('Your question');
-	await expect.element(input).toHaveFocus();
 	await input.fill('My draft');
 	await userEvent.keyboard('{Escape}');
 	await expect.element(trigger).toHaveFocus();

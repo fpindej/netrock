@@ -368,6 +368,8 @@ it('keeps search keyboard accessible with a collapsed sidebar and reduced motion
 		(trigger.element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
 		await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+		const rail = document.querySelector('[data-slot="sidebar-container"]')!;
+		expect(getComputedStyle(rail).transitionDuration).toBe('0s');
 		await settle();
 		expect(content().clientWidth).toBeGreaterThan(864);
 		await capture('collapsed');
@@ -377,6 +379,7 @@ it('keeps search keyboard accessible with a collapsed sidebar and reduced motion
 		await userEvent.keyboard('{Enter}');
 		const dialog = screen.getByRole('dialog');
 		await expect.element(dialog.getByRole('combobox')).toHaveFocus();
+		expect(getComputedStyle(dialog.element()).animationName).toBe('none');
 		await expect.element(dialog.getByText(m.nav_adminUsers())).toBeVisible();
 		await expect.element(dialog.getByText(m.nav_adminJobs())).not.toBeInTheDocument();
 		await userEvent.keyboard('{Escape}');

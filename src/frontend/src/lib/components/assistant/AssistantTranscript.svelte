@@ -58,7 +58,7 @@
 		</div>
 	{/each}
 	{#if last && (pending || failure || cancelled)}
-		<div data-latest class="space-y-2">
+		<div data-latest class={['space-y-2', pending && 'motion-safe:animate-rise']}>
 			{@render question(last)}
 			{#if pending}
 				{#if partial}

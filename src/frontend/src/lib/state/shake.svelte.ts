@@ -1,22 +1,6 @@
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap } from 'svelte/reactivity';
 
-/**
- * Creates a shake state that can be used to trigger shake animations on error.
- *
- * Usage:
- * ```svelte
- * <script>
- *   import { createShake } from '#lib/state';
- *   const shake = createShake();
- *
- *   function handleError() {
- *     shake.trigger();
- *   }
- * </script>
- *
- * <div class={shake.class}>...</div>
- * ```
- */
+/** Keep error feedback active briefly, including the border for reduced motion. */
 export function createShake(duration = 500) {
 	let isShaking = $state(false);
 	let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -24,9 +8,6 @@ export function createShake(duration = 500) {
 	return {
 		get active() {
 			return isShaking;
-		},
-		get class() {
-			return isShaking ? 'animate-shake' : '';
 		},
 		trigger() {
 			clearTimeout(timeoutId);
@@ -38,56 +19,24 @@ export function createShake(duration = 500) {
 	};
 }
 
-/**
- * Creates a field-level shake state manager for triggering shake animations on specific fields.
- *
- * Usage:
- * ```svelte
- * <script>
- *   import { createFieldShakes } from '#lib/state';
- *   const fieldShakes = createFieldShakes();
- *
- *   function handleValidationError(errors: Record<string, string>) {
- *     fieldShakes.triggerFields(Object.keys(errors));
- *   }
- * </script>
- *
- * <div class={fieldShakes.class('phoneNumber')}>...</div>
- * ```
- */
 export function createFieldShakes(duration = 500) {
-	const activeFields = new SvelteSet<string>();
+	const timers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+
+	function trigger(field: string) {
+		clearTimeout(timers.get(field));
+		timers.set(
+			field,
+			setTimeout(() => timers.delete(field), duration)
+		);
+	}
 
 	return {
-		/**
-		 * Check if a specific field is currently shaking.
-		 */
-		isActive(field: string) {
-			return activeFields.has(field);
-		},
-		/**
-		 * Get the shake class for a field (returns 'animate-shake' if active, empty string otherwise).
-		 */
 		class(field: string) {
-			return activeFields.has(field) ? 'animate-shake' : '';
+			return timers.has(field) ? 'animate-shake' : '';
 		},
-		/**
-		 * Trigger shake animation on a single field.
-		 */
-		trigger(field: string) {
-			activeFields.add(field);
-			setTimeout(() => {
-				activeFields.delete(field);
-			}, duration);
-		},
-		/**
-		 * Trigger shake animation on multiple fields at once.
-		 */
+		trigger,
 		triggerFields(fields: string[]) {
-			fields.forEach((f) => activeFields.add(f));
-			setTimeout(() => {
-				fields.forEach((f) => activeFields.delete(f));
-			}, duration);
+			fields.forEach(trigger);
 		}
 	};
 }

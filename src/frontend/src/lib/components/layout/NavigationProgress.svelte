@@ -16,6 +16,6 @@
 		aria-label={m.nav_loadingPage()}
 		class="pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top,0px)] z-60 h-1 overflow-hidden bg-primary/20"
 	>
-		<div class="animate-navigation-progress h-full w-1/3 bg-primary motion-reduce:w-full"></div>
+		<div class="h-full w-1/3 animate-navigation-progress bg-primary motion-reduce:w-full"></div>
 	</div>
 {/if}

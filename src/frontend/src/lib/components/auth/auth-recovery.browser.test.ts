@@ -2,6 +2,7 @@ import { MOCK_USER } from '../../../test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
+import { goto, refreshAll } from '$app/navigation';
 import { healthState } from '#lib/state';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
@@ -18,8 +19,48 @@ afterEach(() => {
 	healthState.checked = false;
 	healthState.online = false;
 	post.mockReset();
+	vi.mocked(refreshAll).mockReset();
+	vi.mocked(goto).mockReset();
 	overwriteGetLocale(original);
 	document.documentElement.classList.remove('dark');
+});
+
+it('keeps sign-in visible until the session refresh finishes', async () => {
+	const refresh = Promise.withResolvers<void>();
+	vi.mocked(refreshAll).mockReturnValueOnce(refresh.promise);
+	post.mockResolvedValueOnce({ data: {}, response: new Response() });
+	const screen = await render(Recovery, {});
+	await screen.getByLabelText(m.auth_login_email()).fill('ada@example.com');
+	await screen.getByLabelText(m.auth_login_password(), { exact: true }).fill('Sample12345');
+	const submit = screen.getByRole('button', { name: m.auth_login_submit(), exact: true });
+	await submit.click();
+	try {
+		await vi.waitFor(() => expect(refreshAll).toHaveBeenCalled());
+		await expect.element(submit).toBeDisabled();
+		await expect.element(submit).toBeVisible();
+		for (let node: Element | null = submit.element(); node; node = node.parentElement) {
+			expect(getComputedStyle(node).opacity).not.toBe('0');
+			expect(getComputedStyle(node).animationName).toBe('none');
+		}
+	} finally {
+		refresh.resolve();
+	}
+	await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/dashboard'));
+});
+
+it('lets the user correct a rejected sign-in without reloading the page', async () => {
+	post.mockResolvedValueOnce({ response: new Response(null, { status: 401 }) });
+	const screen = await render(Recovery, {});
+	const email = screen.getByLabelText(m.auth_login_email());
+	await email.fill('ada@example.com');
+	await screen.getByLabelText(m.auth_login_password(), { exact: true }).fill('Sample12345');
+	const submit = screen.getByRole('button', { name: m.auth_login_submit(), exact: true });
+	await submit.click();
+	await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+	await expect.element(submit).toBeEnabled();
+	await expect.element(email).toHaveValue('ada@example.com');
+	expect(refreshAll).not.toHaveBeenCalled();
+	expect(goto).not.toHaveBeenCalled();
 });
 
 it('keeps login input through an outage and does not submit while offline', async () => {
