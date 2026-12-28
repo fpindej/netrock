@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { destinationLabels, headerName } from './destination-labels';
+import { destinationLabels, headerName, headerReference } from './destination-labels';
 
 it('distinguishes equivalent names even if the last eight digits also match', () => {
 	const a = '10000000-0000-0000-0000-000000000001';
@@ -12,6 +12,9 @@ it('distinguishes equivalent names even if the last eight digits also match', ()
 		{ tenantId: c, name: 'Pražská'.normalize('NFD') },
 		{ tenantId: d, name: 'Olomouc' }
 	]);
+	expect(headerReference(a, labels)).not.toBe(headerReference(b, labels));
+	expect(headerReference(c, labels)).toBe('0002');
+	expect(headerReference(d, labels)).toBeUndefined();
 	expect([...labels]).toEqual([
 		[a, a],
 		[b, b],

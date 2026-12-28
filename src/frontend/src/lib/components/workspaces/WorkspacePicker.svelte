@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { destinationLabels, headerName } from './destination-labels';
+	import { destinationLabels, headerName, headerReference } from './destination-labels';
 	import { adminRoutes, routes } from '#lib/config';
 	import { resolve } from '$app/paths';
 	import { refreshAll } from '$app/navigation';
@@ -34,16 +34,7 @@
 			? headerName(current.name, m.app_name(), destinations ?? [])
 			: (workspaceLabel ?? (directory ? m.workspace_my() : m.workspace_title()))
 	);
-	const reference = $derived.by(() => {
-		if (!current) return;
-		const suffix = labels.get(current.tenantId);
-		if (!suffix) return;
-		for (const length of [4, 6, 8]) {
-			const short = suffix.slice(-length);
-			if (destinations?.filter((d) => d.tenantId.endsWith(short)).length === 1) return short;
-		}
-		return suffix;
-	});
+	const reference = $derived(current && headerReference(current.tenantId, labels));
 </script>
 
 {#snippet brand(accessibleName: string, subtitle?: string, dropdown = false, retry = false)}
