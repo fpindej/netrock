@@ -61,6 +61,12 @@
 		assistantAvailable = false
 	}: Props = $props();
 
+	// Kit exposes the leaf load result to ancestor layouts via page.data.
+	page.data = {
+		get workspace() {
+			return workspace;
+		}
+	};
 	let data = $derived({
 		user,
 		sidebarOpen: true,

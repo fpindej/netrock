@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Crown, Mail } from '@lucide/svelte';
 	import { EntityId } from '#lib/components/common';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -12,7 +13,7 @@
 	import * as m from '#lib/paraglide/messages';
 
 	type Props = { offer: OwnerOffer } | { invitation: WorkspaceInvitation };
-	let props: Props = $props();
+	let props: Props & { reference?: string } = $props();
 	const item = $derived('offer' in props ? props.offer : props.invitation);
 	const offer = $derived('offer' in props ? props.offer : null);
 	const name = $derived('offer' in props ? props.offer.name : props.invitation.workspaceName);
@@ -75,7 +76,13 @@
 
 <li class="flex flex-wrap items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
 	<div class="min-w-0 space-y-1">
-		<h3 class="font-semibold wrap-anywhere">{name}</h3>
+		<h3 class="flex items-start gap-2 font-semibold wrap-anywhere">
+			{#if offer}<Crown
+					class="mt-0.5 size-5 shrink-0 text-primary"
+					aria-hidden="true"
+				/>{:else}<Mail class="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />{/if}
+			<bdi>{name}</bdi>
+		</h3>
 		<p class="text-sm wrap-anywhere text-muted-foreground">
 			{!offer
 				? m.workspace_invite_role({ role })
@@ -83,11 +90,20 @@
 					? m.workspace_offer_transfer()
 					: offer.isRecovery
 						? m.workspace_offer_recovery()
-						: m.workspace_offer_first()} · {m.workspace_offer_expires({
+						: m.workspace_offer_first()}
+		</p>
+		<p class="text-xs text-muted-foreground">
+			{m.workspace_offer_expires({
 				date: formatAuditDateFull(item.expiresAt, 'UTC')
 			})}
 		</p>
-		<EntityId compact label={m.workspace_id()} value={item.tenantId} />
+		<EntityId
+			compact
+			label={m.workspace_id()}
+			value={item.tenantId}
+			context={name}
+			reference={props.reference}
+		/>
 	</div>
 	<AlertDialog.Root bind:open>
 		<AlertDialog.Trigger>

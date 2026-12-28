@@ -1,3 +1,5 @@
+import { error } from '@sveltejs/kit';
+import * as m from '#lib/paraglide/messages';
 import { createApiClient } from '#lib/api';
 import type { AssistantStatus, WorkspaceDestination } from '#lib/types';
 
@@ -46,4 +48,50 @@ export async function getWorkspaceAssistant(
 		// The workspace remains usable when the optional assistant is down.
 	}
 	return undefined;
+}
+
+// Match the API selector rules even though the proxy forwards only the canonical path.
+export function hasCompetingSelector(request: Request, url: URL) {
+	return (
+		request.headers.has('x-tenant-id') ||
+		request.headers.has('x-workspace-id') ||
+		Array.from(url.searchParams.keys()).some((key) => /^(tenantId|workspaceId)$/i.test(key))
+	);
+}
+
+/** Every workspace page returns its own checked authority, including on query changes. */
+export async function readWorkspaceAccess({
+	fetch,
+	params,
+	url,
+	request
+}: {
+	fetch: typeof globalThis.fetch;
+	params: { tenantId: string };
+	url: URL;
+	request: Request;
+}) {
+	if (hasCompetingSelector(request, url)) error(400, m.workspace_unavailable());
+	const { tenantId } = params;
+	if (!isWorkspaceId(tenantId)) error(404, m.workspace_unavailable());
+	const api = createApiClient(fetch, url.origin);
+	const { response, data } = await api.GET('/api/v1/t/{tenantId}/authority', {
+		params: { path: { tenantId } }
+	});
+	if (
+		!response.ok ||
+		!data ||
+		data.tenantId !== tenantId ||
+		!isWorkspaceId(data.membershipId) ||
+		typeof data.name !== 'string' ||
+		!data.name.trim() ||
+		typeof data.isOwner !== 'boolean' ||
+		!Array.isArray(data.permissions) ||
+		!data.permissions.every((permission) => typeof permission === 'string')
+	)
+		error(
+			[401, 403, 404].includes(response.status) ? response.status : 502,
+			m.workspace_unavailable()
+		);
+	return data;
 }

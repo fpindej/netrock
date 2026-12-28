@@ -8,6 +8,7 @@ import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import type { User, AdminUser } from '#lib/types';
 import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
+import { rememberWorkspaceSelection } from '#lib/utils/workspace-navigation.ts';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
 import 'flag-icons/css/flag-icons.min.css';
@@ -85,6 +86,8 @@ function fixture(
 	path: string,
 	options?: { params?: { query?: { pendingInvitationsOnly?: boolean } } }
 ) {
+	if (path === '/api/v1/t/{tenantId}/authority')
+		return { data: route.data.workspace, response: new Response() };
 	if (path === '/api/v1/admin/users' && options?.params?.query?.pendingInvitationsOnly)
 		return { data: { totalCount: 2, items: [] }, response: new Response() };
 	if (path === '/api/v1/admin/jobs' && innerWidth === 320)
@@ -101,6 +104,7 @@ function fixture(
 const originalLocale = getLocale;
 const root = document.documentElement;
 beforeEach(() => {
+	sessionStorage.removeItem('workspace-navigation');
 	vi.setSystemTime(new Date(2026, 3, 14, 10));
 	route.url = new URL('http://localhost/dashboard');
 	route.params = {};
@@ -455,6 +459,8 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 
 	let available = true;
 	get.mockImplementation((path: string) => {
+		if (path === '/api/v1/t/{tenantId}/authority')
+			return { data: workspace, response: new Response() };
 		if (path === '/api/users/me') return { data: user, response: new Response() };
 		if (path === '/api/v1/t/{tenantId}/assistant/status')
 			return { data: { ...status, isAvailable: available }, response: new Response() };
@@ -577,6 +583,86 @@ const sameName = [
 	{ tenantId: second, name: 'North Studio' }
 ];
 
+it.each(['same', 'account', 'membership', 'tenant', 'removed'])(
+	'keeps only matching links during a delayed account check (%s)',
+	async (change) => {
+		await page.viewport(1440, 900);
+		const { screen, workspace } = await roleFixture(true);
+		const user = account('member');
+		const pending = Promise.withResolvers<Response>();
+		const request = vi.fn(() => pending.promise);
+		vi.stubGlobal('fetch', request);
+		try {
+			if (change === 'account') user.id = roleId;
+			if (change === 'membership')
+				rememberWorkspaceSelection(user.id, { ...workspace, membershipId: roleId });
+			if (change === 'tenant')
+				rememberWorkspaceSelection(user.id, { tenantId: second, membershipId: roleId });
+			route.url = new URL('http://localhost/profile');
+			await screen.rerender({
+				user,
+				workspace: undefined,
+				roles: null,
+				destinations: change === 'removed' ? [] : sameName
+			});
+			const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
+			if (change === 'same') {
+				await expect.element(members).toBeVisible();
+				expect(request).toHaveBeenCalledOnce();
+			} else {
+				await expect.element(members).not.toBeInTheDocument();
+			}
+			pending.resolve(new Response(null, { status: 403 }));
+			await expect.poll(() => sessionStorage.getItem('workspace-navigation')).toBeNull();
+			await expect.element(members).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', { name: /Account menu/ })).toBeVisible();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	}
+);
+
+it('keeps the picker and account actions on an outage, then stops checking on denial', async () => {
+	await page.viewport(1440, 900);
+	const user = account('operator');
+	const workspace = {
+		tenantId: first,
+		membershipId: memberId,
+		name: 'North Studio',
+		isOwner: true,
+		permissions: []
+	};
+	rememberWorkspaceSelection(user.id, workspace);
+	const request = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json({ userId: user.id, workspace }))
+		.mockResolvedValueOnce(new Response(null, { status: 503 }))
+		.mockResolvedValue(new Response(null, { status: 403 }));
+	vi.stubGlobal('fetch', request);
+	try {
+		const screen = await render(Workspace, { user, destinations: sameName });
+		const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
+		await expect.element(members).toBeVisible();
+		route.params = {};
+		await screen.rerender({
+			user: { ...user },
+			destinations: sameName.map((item) => ({ ...item }))
+		});
+		await expect.element(members).toBeVisible();
+		expect(request).toHaveBeenCalledTimes(1);
+		window.dispatchEvent(new Event('focus'));
+		await expect.element(members).not.toBeInTheDocument();
+		expect(sessionStorage.getItem('workspace-navigation')).not.toBeNull();
+		await expect.element(screen.getByRole('button', { name: m.workspace_title() })).toBeVisible();
+		window.dispatchEvent(new Event('focus'));
+		await expect.poll(() => sessionStorage.getItem('workspace-navigation')).toBeNull();
+		window.dispatchEvent(new Event('focus'));
+		expect(request).toHaveBeenCalledTimes(3);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
 it.each([
 	[320, 'cs', 'lagoon', true, true],
 	[768, 'en', 'pine', false, false],
@@ -611,6 +697,10 @@ it.each([
 		expect(content().scrollWidth).toBe(content().clientWidth);
 		expect(root.scrollWidth).toBe(width);
 		expect(content().textContent.includes(m.workspace_roles_description())).toBe(isOwner);
+		expect(content().innerText).not.toContain(account('operator').email);
+		expect(content().innerText).not.toContain(memberId);
+		await capture('workspace-overview-' + width);
+		await screen.getByText(m.workspace_view_access()).click();
 		await expect
 			.element(screen.getByText(isOwner ? m.workspace_access_owner() : m.workspace_access_member()))
 			.toBeVisible();
@@ -633,6 +723,7 @@ it.each([
 		if (width < 768)
 			await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
 		const trigger = page.getByRole('button', { name: /North Studio.*0000000a/ });
+		await capture('workspace-drawer-' + width);
 		await trigger.click();
 		const menu = page.getByRole('menu');
 		await expect.element(menu).toBeVisible();
@@ -665,6 +756,71 @@ it.each(['en', 'cs'] as const)(
 	}
 );
 
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)(
+	'combines brand and picker and filters a long list at %i in %s',
+	async (width, locale) => {
+		await page.viewport(width, 840);
+		overwriteGetLocale(() => locale);
+		root.classList.toggle('dark', width === 320);
+		root.dataset.palette = 'pine';
+		const name = m.app_name() + ' · Brno';
+		const destinations = [
+			{ tenantId: first, name },
+			...Array.from({ length: 9 }, (_, i) => ({
+				tenantId: '00000000-0000-0000-0000-00000000002' + i,
+				name: 'Very long workspace ' + 'x'.repeat(70) + i
+			}))
+		];
+		route.url = new URL('http://localhost/t/' + first);
+		route.params = { tenantId: first };
+		const workspace = {
+			tenantId: first,
+			name,
+			membershipId: memberId,
+			isOwner: false,
+			permissions: []
+		};
+		const screen = await render(Workspace, { user: account('member'), workspace, destinations });
+		const toggle = screen.getByRole('button', { name: m.shortcuts_toggleSidebar() });
+		if (width < 768) await toggle.click();
+		const picker = page.getByRole('button', { name: m.workspace_choose() + ' · ' + name });
+		await expect.element(picker).toBeVisible();
+		expect(picker.element().closest('[data-sidebar="header"]')).not.toBeNull();
+		expect(picker.element().textContent).toContain(m.app_name());
+		expect(picker.element().textContent).toContain('Brno');
+		expect((picker.element() as HTMLElement).querySelector('bdi')?.textContent).toBe('Brno');
+		await capture('workspace-header-' + width);
+		if (width >= 768) {
+			await toggle.click();
+			await settle();
+			await expect.element(picker).toBeVisible();
+			await capture('workspace-header-rail');
+		}
+		(picker.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		const filter = page.getByRole('searchbox', { name: m.workspace_filter() });
+		await expect.element(filter).toHaveFocus();
+		const dialog = filter.element().closest('[role=dialog]')!;
+		expect(dialog.querySelectorAll('a')).toHaveLength(10);
+		expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth + 1);
+		await filter.fill('bRnO');
+		expect(dialog.querySelectorAll('a')).toHaveLength(1);
+		const link = dialog.querySelector('a')!;
+		expect(link.textContent).toContain(name);
+		expect(link.getAttribute('aria-current')).toBe('page');
+		expect(link.getAttribute('data-sveltekit-preload-data')).toBe('false');
+		await capture('workspace-filter-' + width);
+		await userEvent.keyboard('{Tab}');
+		await expect.element(link).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+		if (width < 768) await expect.element(toggle).toHaveFocus();
+		else await expect.element(picker).toHaveFocus();
+	}
+);
+
 it('opens the selected workspace with keyboard navigation', async () => {
 	await page.viewport(1440, 900);
 	const screen = await render(Workspace, { user: account('operator'), destinations: sameName });
@@ -680,10 +836,17 @@ it('opens the selected workspace with keyboard navigation', async () => {
 	expect(select).toHaveBeenCalledOnce();
 });
 
-async function roleFixture() {
+async function roleFixture(followWorkspace = false) {
 	root.dataset.palette = 'pine';
 	route.url = new URL('http://localhost/t/' + first);
-	route.params = { tenantId: first };
+	// The global Kit mock is plain JS. Track the fixture's reactive page data when leaving the route.
+	route.params = followWorkspace
+		? {
+				get tenantId() {
+					return route.data.workspace?.tenantId;
+				}
+			}
+		: { tenantId: first };
 	const workspace = {
 		tenantId: first,
 		name: 'North Studio',
@@ -699,6 +862,38 @@ async function roleFixture() {
 	});
 	return { screen, workspace };
 }
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('shows a responsive permission editor at %i in %s', async (width, locale) => {
+	await page.viewport(width, 850);
+	overwriteGetLocale(() => locale);
+	const { screen } = await roleFixture();
+	await screen
+		.getByRole('group', { name: 'Support' })
+		.getByRole('button', { name: m.admin_roles_permissionsTitle() })
+		.click();
+	const dialog = page.getByRole('dialog');
+	await expect
+		.element(
+			dialog.getByRole('heading', { name: m.workspace_roles_group_assistant(), exact: true })
+		)
+		.toBeVisible();
+	await expect
+		.element(dialog.getByRole('checkbox', { name: m.workspace_roles_view() }))
+		.toBeChecked();
+	await settle();
+	const bounds = dialog.element().getBoundingClientRect();
+	for (const element of dialog.element().querySelectorAll('label, button')) {
+		const box = element.getBoundingClientRect();
+		expect(box.left).toBeGreaterThanOrEqual(bounds.left);
+		expect(box.right).toBeLessThanOrEqual(bounds.right);
+	}
+	await checkAccessibility();
+	await capture('workspace-permission-editor-' + width);
+	await userEvent.keyboard('{Escape}');
+});
 
 it('keeps same-named roles tied to the selected workspace when switching', async () => {
 	const { screen, workspace } = await roleFixture();
@@ -916,6 +1111,22 @@ it('workspace access permits a local role reader to see grants without owner con
 		)
 	);
 	await checkAccessibility();
+	expect(content().innerText).not.toContain(workspace.membershipId);
+	expect(content().innerText).not.toContain(roleId.slice(-8));
+	const details = screen.getByText(m.workspace_technical_details());
+	(details.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByText(workspace.membershipId, { exact: true })).toBeVisible();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByText(m.workspace_roles_sameLevel())).toBeVisible();
+	const design = screen.getByRole('article', { name: 'Design' });
+	await expect.element(design.getByText(m.workspace_roles_memberCount({ count: 3 }))).toBeVisible();
+	await expect
+		.element(design.getByText(m.workspace_roles_permissionCount({ count: 2 })))
+		.toBeVisible();
+	await design.getByText(m.workspace_roles_inspect(), { exact: false }).click();
+	await expect.element(design.getByText(m.workspace_roles_assistant())).toBeVisible();
+	expect(design.element().querySelector('[role=checkbox]')).toBeNull();
 	await capture('workspace-role-reader');
 });
 
@@ -1005,10 +1216,14 @@ it.each([
 		members,
 		destinations: sameName
 	});
-	const group = screen.getByRole('group', { name: target.email + ' · ' + target.membershipId });
+	const group = screen.getByRole('group', {
+		name: target.email + ' · ' + target.membershipId.slice(-8)
+	});
 	const dialog = page.getByRole('dialog');
 	const actions = group.getByRole('button', {
-		name: m.workspace_members_actions({ member: target.email + ' · ' + target.membershipId })
+		name: m.workspace_members_actions({
+			member: target.email + ' · ' + target.membershipId.slice(-8)
+		})
 	});
 	const remove = page.getByRole('menuitem', { name: m.workspace_members_remove() });
 	await settle();
@@ -1018,7 +1233,7 @@ it.each([
 	await checkAccessibility();
 	await capture('workspace-members-' + width);
 	const disclosure = group.element().closest('li')!.querySelector('summary')!;
-	expect(disclosure.textContent).toContain(target.membershipId.slice(-8));
+	expect(disclosure.textContent).not.toContain(target.membershipId);
 	disclosure.click();
 	const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 	try {
@@ -1030,7 +1245,10 @@ it.each([
 		write.mockRestore();
 	}
 	disclosure.click();
-	const unverified = screen.getByRole('group', { name: second, exact: true });
+	const unverified = screen.getByRole('group', {
+		name: m.workspace_member_unavailable() + ' · ' + second.slice(-8),
+		exact: true
+	});
 	await unverified.getByRole('button', { name: m.workspace_members_roles() }).click();
 	await expect.element(dialog.getByText(m.workspace_members_unverified())).toBeVisible();
 	await expect.element(dialog.getByRole('checkbox', { name: 'Design' })).toBeDisabled();
@@ -1045,12 +1263,13 @@ it.each([
 		.element(
 			dialog.getByText(
 				m.workspace_members_remove_hint({
-					member: target.email + ' · ' + target.membershipId,
+					member: target.email,
 					workspace: workspace.name
 				})
 			)
 		)
 		.toBeVisible();
+	await expect.element(dialog.getByText(target.membershipId, { exact: true })).toBeVisible();
 	await capture('workspace-remove-' + width);
 	await userEvent.keyboard('{Escape}');
 	await expect.element(actions).toHaveFocus();
@@ -1083,7 +1302,9 @@ it.each([
 	await expect.element(dialog).not.toBeInTheDocument();
 	await screen
 		.getByRole('button', {
-			name: m.workspace_members_actions({ member: paused.email + ' · ' + paused.membershipId })
+			name: m.workspace_members_actions({
+				member: paused.email + ' · ' + paused.membershipId.slice(-8)
+			})
 		})
 		.click();
 	await page.getByRole('menuitem', { name: m.workspace_members_resume() }).click();
@@ -1483,7 +1704,7 @@ it.each([
 		);
 		await expect.element(confirm).not.toBeInTheDocument();
 		const trigger = screen.getByRole('button', {
-			name: m.workspace_members_actions({ member: target.email + ' · ' + target.membershipId })
+			name: m.workspace_members_actions({ member: target.email })
 		});
 		(trigger.element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
@@ -1496,13 +1717,14 @@ it.each([
 			.element(
 				dialog.getByText(
 					m.workspace_transfer_warning({
-						member: target.email + ' · ' + target.membershipId,
+						member: target.email,
 						workspace: workspace.name
 					})
 				)
 			)
 			.toBeVisible();
 		await checkAccessibility();
+		await expect.element(dialog.getByText(target.membershipId, { exact: true })).toBeVisible();
 		await capture('workspace-transfer-' + width);
 		await userEvent.keyboard('{Escape}');
 		await expect.element(trigger).toHaveFocus();
@@ -1527,6 +1749,13 @@ it.each([
 		await capture('workspace-invites-' + width);
 		await trigger.click();
 		await page.getByRole('menuitem', { name: m.workspace_transfer_replace() }).click();
+		await expect
+			.element(
+				dialog.getByText(
+					m.workspace_transfer_replaces({ member: target.email + ' · ' + target.membershipId })
+				)
+			)
+			.toBeVisible();
 		await screen.rerender({ transferReview: { ...scope, transfer: { ...transfer, id: second } } });
 		post.mockResolvedValueOnce(created);
 		await dialog.getByRole('button', { name: m.workspace_transfer_replace() }).click();
@@ -1678,6 +1907,8 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 		const base = '/api/v1/t/{tenantId}/assistant/';
 		let liveMember = memberId;
 		get.mockImplementation((path: string) => {
+			if (path === '/api/v1/t/{tenantId}/authority')
+				return { data: workspace, response: new Response() };
 			if (path === '/api/users/me') return { data: user, response: new Response() };
 			if (path === base + 'status')
 				return { data: { ...status, membershipId: liveMember }, response: new Response() };
@@ -1733,7 +1964,9 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 				expect(goto).toHaveBeenCalledWith('/t/' + first + '/assistant');
 			}
 			await settle();
-			await expect.element(page.getByText('North Studio · 0000000a')).toBeVisible();
+			await expect
+				.element(page.getByRole('dialog').getByText('North Studio · 0000000a'))
+				.toBeVisible();
 			expect(root.scrollWidth).toBe(width);
 			await capture((expanded ? 'workspace-expanded-' : 'workspace-chat-') + width);
 			const input = screen.getByLabelText(m.assistant_help_questionLabel());
@@ -2017,4 +2250,203 @@ it.each([
 		.toBeVisible();
 	await screen.rerender({ workspace: { ...workspace, isOwner: false } });
 	expect(content().textContent).not.toContain(m.workspace_audit_workspace_member_suspended());
+});
+
+it('shows platform operators the invitation path without offering tenant entry', async () => {
+	await page.viewport(1440, 900);
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	const screen = await render(Workspace, { user, destinations: [] });
+	await screen.getByRole('button', { name: m.workspace_my() }).click();
+	await expect
+		.element(page.getByRole('menuitem', { name: m.workspace_check_invites() }))
+		.toHaveAttribute('href', '/dashboard');
+	await expect
+		.element(page.getByRole('menuitem', { name: m.nav_workspaceDirectory() }))
+		.toHaveAttribute('href', '/admin/workspaces');
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+	await capture('workspace-operator');
+	await userEvent.keyboard('{Escape}');
+});
+
+it('drops owner commands and content on a failed membership check', async () => {
+	await page.viewport(1440, 900);
+	const { screen } = await roleFixture();
+	await screen.getByRole('button', { name: m.shortcuts_commandPalette() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect.element(dialog.getByText(m.workspace_members(), { exact: true })).toBeVisible();
+	await capture('workspace-commands');
+	vi.mocked(refreshAll).mockClear();
+	get.mockResolvedValueOnce({ response: new Response(null, { status: 404 }) });
+	window.dispatchEvent(new Event('focus'));
+	await expect.element(dialog).not.toBeInTheDocument();
+	await expect
+		.element(screen.getByRole('heading', { name: m.workspace_unavailable() }))
+		.toHaveFocus();
+	await expect
+		.element(screen.getByRole('link', { name: m.nav_dashboard(), exact: true }))
+		.toBeVisible();
+	await expect.element(screen.getByRole('button', { name: /Account menu/ })).toBeVisible();
+	expect(document.querySelector('form')).toBeNull();
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+	expect(refreshAll).toHaveBeenCalledOnce();
+});
+
+it('switches the rail and palette from owner to limited membership on the same account', async () => {
+	await page.viewport(1440, 900);
+	const { screen, workspace } = await roleFixture();
+	const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
+	await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
+	await expect.element(members).toHaveAttribute('href', '/t/' + first + '?view=members');
+	await capture('workspace-rail');
+	route.params = { tenantId: second };
+	route.url = new URL('http://localhost/t/' + second + '?view=members');
+	await screen.rerender({
+		workspace: { ...workspace, tenantId: second, membershipId: roleId, isOwner: false },
+		roles: null
+	});
+	await expect.element(members).not.toBeInTheDocument();
+	await expect
+		.element(screen.getByRole('link', { name: m.workspace_overview() }))
+		.toHaveAttribute('aria-current', 'page');
+	await screen.getByRole('button', { name: m.shortcuts_commandPalette() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect.element(dialog.getByText(m.workspace_overview())).toBeVisible();
+	expect(dialog.element().textContent).not.toContain(m.workspace_policy_title());
+	expect(dialog.element().textContent).not.toContain(m.workspace_members());
+	await userEvent.keyboard('{Escape}');
+});
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)(
+	'explains ownership changes once in the directory at %i in %s',
+	async (width, locale) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = 'pine';
+		root.classList.toggle('dark', width === 320);
+		route.url = new URL('http://localhost/admin/workspaces');
+		const user = account('operator');
+		user.permissions.push('workspaces.manage');
+		const catalog = {
+			multiple: true,
+			totalCount: 2,
+			items: [
+				{
+					id: first,
+					name: 'North Studio',
+					status: 'Active' as const,
+					offerId: null,
+					offerExpiresAt: null
+				},
+				{
+					id: second,
+					name: 'South Studio',
+					status: 'Pending' as const,
+					offerId: null,
+					offerExpiresAt: null
+				}
+			]
+		};
+		const screen = await render(Workspace, { user, catalog, destinations: [] });
+		const help = screen.getByText(m.workspace_catalog_ownership_help());
+		await help.click();
+		await expect
+			.element(screen.getByText(m.workspace_catalog_ownership_owner_title()))
+			.toBeVisible();
+		await expect
+			.element(screen.getByText(m.workspace_catalog_ownership_recovery_title()))
+			.toBeVisible();
+		expect(content().querySelector('a[href^="/t/"]')).toBeNull();
+		await settle();
+		expect(root.scrollWidth).toBe(width);
+		expect(content().scrollWidth).toBe(content().clientWidth);
+		await checkAccessibility();
+		await capture('workspace-ownership-' + width);
+		await help.click();
+		await expect
+			.element(screen.getByText(m.workspace_catalog_ownership_owner_title()))
+			.not.toBeVisible();
+	}
+);
+
+it('does not tell an operator there are no memberships during a failed recheck', async () => {
+	await page.viewport(1440, 900);
+	const { screen } = await roleFixture();
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	await screen.rerender({ user });
+	get.mockResolvedValueOnce({ response: new Response(null, { status: 503 }) });
+	window.dispatchEvent(new Event('focus'));
+	await expect
+		.element(screen.getByRole('heading', { name: m.workspace_unavailable() }))
+		.toBeVisible();
+	await expect
+		.element(
+			screen.getByRole('button', { name: m.workspace_failed() + ' ' + m.workspace_reload() })
+		)
+		.toBeVisible();
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+});
+
+it('keeps a confirmed empty directory distinct from a failed lookup on a missing workspace', async () => {
+	await page.viewport(1440, 900);
+	route.url = new URL('http://localhost/t/' + first);
+	route.params = { tenantId: first };
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	const screen = await render(Workspace, { user, destinations: [] });
+	const retry = screen.getByRole('button', {
+		name: m.workspace_failed() + ' ' + m.workspace_reload()
+	});
+	await expect.element(retry).not.toBeInTheDocument();
+	await expect.element(screen.getByRole('button', { name: m.workspace_my() })).toBeVisible();
+	await screen.rerender({ destinations: sameName.slice(0, 1) });
+	await expect.element(retry).toBeVisible();
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+});
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('keeps workspace references secondary at %i in %s', async (width, locale) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = 'pine';
+	root.classList.toggle('dark', width === 320);
+	route.url = new URL('http://localhost/admin/workspaces');
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	const item = {
+		id: first,
+		name: 'North Studio',
+		status: 'Active' as const,
+		offerId: null,
+		offerExpiresAt: null
+	};
+	const catalog = { multiple: true, totalCount: 1, items: [item] };
+	const screen = await render(Workspace, { user, catalog, destinations: [] });
+	await settle();
+	expect(content().innerText).not.toContain(first.slice(-8));
+	await capture('workspace-identifiers-' + width);
+	await screen.rerender({
+		catalog: { ...catalog, totalCount: 2, items: [item, { ...item, id: second }] }
+	});
+	const row = screen
+		.getByRole('group', { name: item.name + ' · ' + first.slice(-8) })
+		.element()
+		.closest('li')!;
+	expect(row.innerText).toContain(first.slice(-8));
+	const summary = row.querySelector('summary')!;
+	summary.focus();
+	await userEvent.keyboard('{Enter}');
+	expect(row.innerText).toContain(first);
+	expect(row.innerText.split(first.slice(-8))).toHaveLength(2);
+	await expect
+		.element(screen.getByRole('button', { name: m.entity_id_copy({ label: m.workspace_id() }) }))
+		.toBeVisible();
+	expect(root.scrollWidth).toBe(width);
+	await checkAccessibility();
 });

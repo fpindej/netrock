@@ -99,6 +99,8 @@ function fixture(keys = true, account = user) {
 	client.GET.mockImplementation(
 		async (path: string, init?: { params?: { path: { id: string } } }) => {
 			switch (path) {
+				case '/api/v1/t/{tenantId}/authority':
+					return ok(workspace);
 				case '/api/users/me':
 					return ok(account);
 				case base + 'status':

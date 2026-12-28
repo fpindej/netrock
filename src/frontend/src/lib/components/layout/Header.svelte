@@ -10,10 +10,12 @@
 	import type { User } from '#lib/types';
 
 	interface Props {
+		workspaceLabel?: string;
+		tenantId?: string;
 		user: User | null | undefined;
 	}
 
-	let { user }: Props = $props();
+	let { user, workspaceLabel, tenantId }: Props = $props();
 </script>
 
 <!-- Mobile only: the desktop shell has no top bar. Language, theme and help live in the drawer
@@ -23,7 +25,8 @@
 >
 	<SidebarTrigger class="size-11" />
 	<a
-		href={resolve(routes.dashboard)}
+		href={tenantId ? resolve(`t/${tenantId}`) : resolve(routes.dashboard)}
+		data-sveltekit-preload-data="false"
 		class="flex min-h-11 min-w-0 items-center gap-2 rounded-md px-1 font-semibold"
 	>
 		<span
@@ -31,7 +34,7 @@
 		>
 			<span aria-hidden="true">{m.app_name().charAt(0)}</span>
 		</span>
-		<span class="truncate">{m.app_name()}</span>
+		<span class="truncate">{workspaceLabel ?? m.app_name()}</span>
 	</a>
 	<div class="flex-1"></div>
 	<Button

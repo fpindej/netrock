@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { WorkspacePicker } from '#lib/components/workspaces';
+	import { workspaceLinks } from './workspace-nav';
+	import { WorkspacePicker, WorkspaceChooser } from '#lib/components/workspaces';
 	import { useAssistant } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { Button } from '#lib/components/ui/button';
@@ -8,34 +9,44 @@
 	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { resolve } from '$app/paths';
 	import { adminRoutes, getAdminSections, routes, type AdminGroup } from '#lib/config';
-	import { House, Sparkles, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
+	import { House, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { isNavPathActive } from './nav-active';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
-	import type { User as UserType, WorkspaceDestination } from '#lib/types';
+	import type { User as UserType, WorkspaceAccess, WorkspaceDestination } from '#lib/types';
 	type NavPath =
-		| `t/${string}/assistant`
-		| (typeof routes)[keyof typeof routes]
-		| (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
+		(typeof routes)[keyof typeof routes] | (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
 
 	interface Props {
 		user: UserType | null | undefined;
 		destinations?: WorkspaceDestination[] | null;
+		workspace?: WorkspaceAccess;
+		workspaceLabel?: string;
 	}
 
-	let { user, destinations = [] }: Props = $props();
+	let { user, destinations = [], workspace, workspaceLabel }: Props = $props();
 
 	const assistant = useAssistant();
+	let links = $derived(workspaceLinks(workspace, page.url, assistant, page.data.view));
+	let directory = $derived(
+		getAdminSections(user).some((section) => section.pages.includes('workspaces'))
+	);
 	const sidebar = Sidebar.useSidebar();
+	let choosing = $state(false);
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
 	type NavItem = { title: () => string; path: NavPath; icon: LucideIcon; exact?: boolean };
 	type NavSection = { group: AdminGroup; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
-		{ title: m.nav_dashboard, path: routes.dashboard, icon: House, exact: true },
+		{
+			title: () => (links.length ? m.nav_accountOverview() : m.nav_dashboard()),
+			path: routes.dashboard,
+			icon: House,
+			exact: true
+		},
 		{ title: m.nav_profile, path: routes.profile, icon: User }
 	];
 
@@ -62,8 +73,30 @@
 		return isNavPathActive(page.url.pathname, item.path, item.exact);
 	}
 
-	// The one place the mobile drawer closes for navigation, whatever started it (a link, the
-	// account menu, a shortcut). Focus then moves to the new page instead of the drawer trigger.
+	// Hash-only links use native scrolling and skip Kit's navigation hooks.
+	function closeForAnchor(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+		if (
+			!sidebar.openMobile ||
+			event.defaultPrevented ||
+			event.button !== 0 ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.altKey
+		)
+			return;
+		const { hash, pathname, search } = event.currentTarget;
+		if (!hash || pathname !== page.url.pathname || search !== page.url.search) return;
+		sidebar.closeMobileThen(() => {
+			const target = document.getElementById(hash.slice(1));
+			if (!target) return;
+			target.tabIndex = -1;
+			target.focus();
+			target.scrollIntoView();
+		});
+	}
+
+	// Focus moves to the new page after the drawer restores focus to its trigger.
 	beforeNavigate(({ willUnload }) => {
 		if (!willUnload && sidebar.openMobile) sidebar.closeMobileThen(focusPage);
 	});
@@ -104,20 +137,13 @@
 		class="flex-row items-center gap-0.5 pt-[max(1rem,env(safe-area-inset-top,0px))] group-data-[collapsible=icon]:flex-col"
 	>
 		<Sidebar.Menu class="min-w-0 flex-1">
-			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg" class="hover:bg-transparent">
-					{#snippet child({ props })}
-						<a href={resolve(routes.dashboard)} {...props}>
-							<span
-								class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
-							>
-								<span aria-hidden="true">{m.app_name().charAt(0)}</span>
-							</span>
-							<span class="truncate font-semibold tracking-tight">{m.app_name()}</span>
-						</a>
-					{/snippet}
-				</Sidebar.MenuButton>
-			</Sidebar.MenuItem>
+			<WorkspacePicker
+				onsearch={() => openFromSidebar(() => (choosing = true))}
+				{destinations}
+				{directory}
+				{workspaceLabel}
+				selected={workspace?.tenantId}
+			/>
 		</Sidebar.Menu>
 		<Button
 			variant="ghost"
@@ -131,36 +157,58 @@
 		<Sidebar.Trigger class={headerButtonClass} />
 	</Sidebar.Header>
 	<Sidebar.Content>
-		<Sidebar.Group>
+		{#if links.length}
+			<Sidebar.Group>
+				<Sidebar.GroupContent>
+					<Sidebar.Menu class="gap-0.5">
+						{#each links as item (item.path)}
+							<Sidebar.MenuItem>
+								{#if item.panel && assistant}
+									<Sidebar.MenuButton
+										class={itemClass}
+										tooltipContent={item.label()}
+										aria-label={item.label()}
+										aria-haspopup="dialog"
+										aria-expanded={assistant.open}
+										onclick={() => openFromSidebar(() => assistant.show())}
+									>
+										<item.icon aria-hidden="true" /><span>{item.label()}</span>
+									</Sidebar.MenuButton>
+								{:else}
+									<Sidebar.MenuButton
+										class={itemClass}
+										tooltipContent={item.label()}
+										isActive={item.active}
+									>
+										{#snippet child({ props })}
+											<a
+												{...props}
+												href={resolve(item.path)}
+												onclick={closeForAnchor}
+												data-sveltekit-preload-data="false"
+												aria-current={item.active ? 'page' : undefined}
+											>
+												<item.icon aria-hidden="true" /><span>{item.label()}</span>
+											</a>
+										{/snippet}
+									</Sidebar.MenuButton>
+								{/if}
+							</Sidebar.MenuItem>
+						{/each}
+					</Sidebar.Menu>
+				</Sidebar.GroupContent>
+			</Sidebar.Group>
+		{/if}
+		<Sidebar.Group class={links.length ? 'pt-0' : undefined}>
+			{#if links.length}
+				<Sidebar.Separator class="mx-2 mb-2 data-[orientation=horizontal]:w-auto" />
+				<Sidebar.GroupLabel>{m.nav_account()}</Sidebar.GroupLabel>
+			{/if}
 			<Sidebar.GroupContent>
 				<Sidebar.Menu class="gap-0.5">
-					{#if destinations === null || destinations.length}
-						<WorkspacePicker {destinations} selected={page.params.tenantId} />
-					{/if}
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
-					{#if assistant?.available && assistant.tabOpen && page.params.tenantId}
-						{@render navLink({
-							title: m.nav_assistant,
-							path: `t/${page.params.tenantId}/assistant`,
-							icon: Sparkles
-						})}
-					{:else if assistant?.available}
-						<Sidebar.MenuItem>
-							<Sidebar.MenuButton
-								class={itemClass}
-								tooltipContent={m.nav_assistant()}
-								aria-label={m.nav_assistant()}
-								aria-haspopup="dialog"
-								aria-expanded={assistant.open}
-								isActive={assistant.open}
-								onclick={() => openFromSidebar(() => assistant.show())}
-							>
-								<Sparkles aria-hidden="true" /><span>{m.nav_assistant()}</span>
-							</Sidebar.MenuButton>
-						</Sidebar.MenuItem>
-					{/if}
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
@@ -194,3 +242,6 @@
 		{/if}
 	</Sidebar.Footer>
 </Sidebar.Root>
+
+<!-- Outside the drawer so its focus trap has been removed when the filter receives focus. -->
+<WorkspaceChooser bind:open={choosing} {destinations} {directory} selected={workspace?.tenantId} />

@@ -14,13 +14,29 @@
 	}
 
 	let { user, status }: Props = $props();
+	let workspace = $derived(
+		page.params.tenantId && status?.membershipId
+			? {
+					tenantId: page.params.tenantId,
+					membershipId: status.membershipId,
+					name: 'North Studio',
+					isOwner: false,
+					permissions: ['assistant.use']
+				}
+			: undefined
+	);
 </script>
 
 <!-- Test fixture: the (app) shell pieces the mobile drawer interacts with. -->
 <AssistantHost {user} {status} available={!!status?.isAvailable} tenantId={page.params.tenantId}>
 	{#snippet shell(panel)}
 		<Sidebar.Provider class="h-dvh overflow-hidden">
-			<AppSidebar {user} />
+			<AppSidebar
+				{user}
+				{workspace}
+				workspaceLabel={workspace?.name}
+				destinations={workspace ? [workspace] : []}
+			/>
 			<Sidebar.Inset>
 				<Header {user} />
 				<div id={MAIN_CONTENT_ID} tabindex="-1" class="flex min-h-0 flex-1 flex-col">

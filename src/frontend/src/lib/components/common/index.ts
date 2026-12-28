@@ -10,3 +10,7 @@ export { default as ReadOnlyNotice } from './ReadOnlyNotice.svelte';
 export { default as RestoredEditsNotice } from './RestoredEditsNotice.svelte';
 export { default as StatusIndicator } from './StatusIndicator.svelte';
 export { default as WorkspaceGrid } from './WorkspaceGrid.svelte';
+export {
+	default as PermissionGroupGrid,
+	type PermissionGridGroup
+} from './PermissionGroupGrid.svelte';

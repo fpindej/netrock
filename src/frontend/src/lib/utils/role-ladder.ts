@@ -164,9 +164,12 @@ export interface RoleLadderLevels {
 	noAuthority: AdminRole[];
 }
 
-/** Groups roles into levels of equal rank, highest first, keeping the list order inside a level. */
-export function groupRolesIntoLevels(roles: AdminRole[]): RoleLevel[] {
-	const levels = new Map<number, AdminRole[]>();
+/**
+ * Groups roles into levels of equal rank, highest first, keeping the list order inside a level.
+ * Generic so workspace roles share the platform grouping; display only, never rank arithmetic.
+ */
+export function groupRolesIntoLevels<T extends { rank: number }>(roles: T[]): T[][] {
+	const levels = new Map<number, T[]>();
 	for (const role of roles) {
 		const level = levels.get(role.rank) ?? [];
 		level.push(role);

@@ -92,7 +92,7 @@ Init can launch Aspire for you at the end; run the last line to start it yoursel
 
 Sign in as the Superuser, the platform operator, using the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`). It is seeded for local development only from `Seed:Users` in `appsettings.Development.json`; never reuse these credentials outside local development.
 
-Open **Users** and invite a separate account. Finish the invitation using MailPit. In **Platform → Workspaces**, nominate that verified account as the first owner. Sign in as the nominee and accept the offer on **Home**. The operator gets no automatic access to workspace content. See [first owner setup](docs/multitenancy.md#deployment-status).
+Open **Users** and invite a separate account. Finish the invitation using MailPit. In **Platform → Workspace directory**, nominate that verified account as the first owner. Sign in as the nominee and accept the offer on **Home**. The operator gets no automatic access to workspace content. See [first owner setup](docs/multitenancy.md#deployment-status).
 
 Init asks whether to start with a single workspace (the default) or multiple workspaces, which support separate memberships and invitations. Unattended runs keep a single workspace unless you pass `--multitenancy` (`-Multitenancy`). Init stores the choice in the AppHost settings, so later launches need no extra setup. See [multiple workspaces](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode). Upgrading a populated v2.6.3 app requires an [offline cutover](docs/workspace-cutover.md).
 

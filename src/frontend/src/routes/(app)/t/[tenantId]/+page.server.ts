@@ -9,18 +9,13 @@ import type {
 	PendingWorkspaceInvitation
 } from '#lib/types';
 import { createApiClient } from '#lib/api';
-import { isWorkspaceId } from '#lib/server/workspaces.ts';
+import {
+	hasCompetingSelector,
+	isWorkspaceId,
+	readWorkspaceAccess
+} from '#lib/server/workspaces.ts';
 import * as m from '#lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
-
-// Match the API selector rules even though the proxy forwards only the canonical path.
-function hasCompetingSelector(request: Request, url: URL) {
-	return (
-		request.headers.has('x-tenant-id') ||
-		request.headers.has('x-workspace-id') ||
-		Array.from(url.searchParams.keys()).some((key) => /^(tenantId|workspaceId)$/i.test(key))
-	);
-}
 
 interface WorkspacePage {
 	workspace: WorkspaceAccess;
@@ -42,31 +37,9 @@ export const load: PageServerLoad = async ({
 	request
 }): Promise<WorkspacePage> => {
 	await parent();
-	if (hasCompetingSelector(request, url)) error(400, m.workspace_unavailable());
 	const { tenantId } = params;
-	if (!isWorkspaceId(tenantId)) error(404, m.workspace_unavailable());
+	const readAccess = () => readWorkspaceAccess({ fetch, params, url, request });
 	const api = createApiClient(fetch, url.origin);
-	async function readAccess() {
-		const { response, data } = await api.GET('/api/v1/t/{tenantId}/authority', {
-			params: { path: { tenantId } }
-		});
-		if (
-			!response.ok ||
-			!data ||
-			data.tenantId !== tenantId ||
-			!isWorkspaceId(data.membershipId) ||
-			typeof data.name !== 'string' ||
-			!data.name.trim() ||
-			typeof data.isOwner !== 'boolean' ||
-			!Array.isArray(data.permissions) ||
-			!data.permissions.every((permission) => typeof permission === 'string')
-		)
-			error(
-				[401, 403, 404].includes(response.status) ? response.status : 502,
-				m.workspace_unavailable()
-			);
-		return data;
-	}
 	const data = await readAccess();
 	const view = data.isOwner ? url.searchParams.get('view') : null;
 	const memberView = view === 'members';

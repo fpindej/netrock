@@ -1,3 +1,4 @@
+import type { WorkspaceAccess } from '#lib/types';
 import type { components } from '#lib/api/v1';
 
 declare global {
@@ -5,6 +6,11 @@ declare global {
 		interface Locals {
 			user: components['schemas']['UserResponse'] | null;
 			locale: string;
+		}
+
+		interface PageData {
+			workspace?: WorkspaceAccess;
+			view?: string;
 		}
 
 		interface PageState {

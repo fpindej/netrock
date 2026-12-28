@@ -168,6 +168,12 @@ import Header from '#lib/components/layout/Header.svelte';
 ✅ Import barrels and generated modules by name (`#lib/api`, `#lib/components/layout`, `#lib/paraglide/messages`); the `imports` map in `package.json` points them at `index.ts` or the generated file. A new barrel folder directly under `src/lib` needs its own key there; component folders are covered by the `#lib/components/*` pattern  
 ❌ Don't import `.svelte` files from a component folder; use its barrel
 
+## Adding a workspace destination
+
+1. Keep the route under `/t/[tenantId]`. In its server load, await the authenticated parent and return `workspace` from `readWorkspaceAccess(event)` in `#lib/server/workspaces.ts`. Check the required grant before loading protected data. The API must enforce it independently. Check membership IDs on related reads and writes.
+2. Add one item in [workspaceLinks](src/lib/components/layout/workspace-nav.ts). Follow the Roles entry for a local permission check. Use `workspace.permissions.includes(...)` for a grant and check `workspace.isOwner` only when the endpoint explicitly permits owners. Build the path from `base`, supply a Lucide icon and an English and Czech message, and match the path or view independently of filters and paging. The sidebar, collapsed rail, mobile drawer and palette consume this list.
+3. Test an admitted member, a missing grant, a copied URL, switching and revocation. Use [the workspace tests](#workspace-browser-checks). Keep platform-only links in `adminRoutes`. The workspace directory, account role names and platform grants cannot establish local access.
+
 ## Workspace browser checks
 
 Run `pnpm exec vitest run workspace.browser` to mount the app layout with Home, Profile, Settings and Users in Chromium. The tests use a fixed local clock, synthetic accounts and a stubbed API client. They need no AppHost or credentials. All accounts share one role name so that navigation and actions must follow permissions.
