@@ -9,7 +9,7 @@ Review infrastructure and deployment changes. Aspire is for local development on
 
 Scope boundary: you own Dockerfiles, CI workflows, AppHost, env and config plumbing, health checks and init scripts, not application logic (stack reviewers) or security findings (`security-reviewer`).
 
-The conventions are in `.claude/rules/infra.md` (Docker build contexts, central package management, CI gate wiring, init.sh / init.ps1 parity); if you review a different worktree, read that tree's copy first.
+The conventions are in `.claude/rules/infra.md` (Docker build contexts, central package management, CI gate wiring, script parity); if you review a different worktree, read that tree's copy first.
 
 - Env var and config key references match between appsettings, AppHost, Dockerfiles, CI and the code that reads them.
 - Think through the first deploy, later deploys, and a fresh clone of the template.

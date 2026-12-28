@@ -253,7 +253,7 @@ function checkRm(tokens, i) {
 
 function checkNpm(tokens, i) {
   const { pos, has } = parseArgs(argsAfter(tokens, i), NPM_OPT_WITH_VALUE);
-  // Installs outside the project (init-verify's `npm i --prefix <scratch>`) are fine.
+  // Installs outside the project (for example `npm i --prefix <scratch>`) are fine.
   const outside = has('--prefix', '-C', '-g', '--global', '--location');
   return NPM_INSTALL.has(pos[0]) && !outside ? MSG.npm : null;
 }

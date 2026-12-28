@@ -89,7 +89,14 @@ jobs:
               - '.init/**'
               - '.gitattributes'
               - 'src/backend/.editorconfig'
-              - 'docs/initialization.md'
+              - 'docs/**/*.md'
+              - 'docs/design/**'
+              - 'src/frontend/README.md'
+              - 'src/frontend/static/**'
+              - 'src/frontend/src/app.html'
+              - 'CLAUDE.md'
+              - 'FILEMAP.md'
+              - '.claude/**/*.md'
               - 'src/backend/MyProject.AppHost/**'
               - '.github/workflows/init-scripts.yml'
               # Files the scripts read or delete by path: removing one of the
@@ -421,7 +428,10 @@ jobs:
             [Text.Encoding]::ASCII.GetBytes("Fixture MyProject`r`nport {INIT_API_PORT}`r`n"))
           [IO.File]::WriteAllBytes([IO.Path]::Combine($fixtures, 'no-final-newline.txt'),
             [Text.Encoding]::ASCII.GetBytes("Fixture MyProject myproject port {INIT_API_PORT}"))
-          Invoke-Git add -- init-ci-fixtures
+          $migrationNote = 'src/backend/MyProject.Infrastructure/Persistence/Migrations/notes.txt'
+          [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::Combine($smoke, $migrationNote)))
+          [IO.File]::WriteAllText([IO.Path]::Combine($smoke, $migrationNote), 'keep alongside Initial')
+          Invoke-Git add -- init-ci-fixtures $migrationNote
           Invoke-Git commit --quiet -m 'test: add init byte fixtures'
           if (git status --porcelain --untracked-files=normal) { throw 'Clone is not clean before init' }
 
@@ -635,6 +645,7 @@ jobs:
           Check ($remaining.Count -eq 0) "no MyProject.* folder remains$(Format-List $remaining)"
 
           $migrations = Get-Path "src/backend/$name.Infrastructure/Persistence/Migrations"
+          Check ((Read-Text "src/backend/$name.Infrastructure/Persistence/Migrations/notes.txt") -ceq 'keep alongside Initial') 'custom migration note retained'
           Check ([IO.Directory]::Exists($migrations) -and @([IO.Directory]::GetFiles($migrations, '*_Initial.cs')).Count -eq 1) 'initial migration created'
 
           Check ((Read-Text 'README.md').StartsWith("# $name", [StringComparison]::Ordinal)) 'README.md replaced by the overlay'
@@ -689,6 +700,10 @@ jobs:
             exit 1
           }
           Write-Host "`nAll checks passed."
+
+      - name: Check generated docs and assets
+        shell: pwsh
+        run: node .init/check-output.mjs "$env:SMOKE_DIR" "$env:INIT_NAME" single
 
       # The tree init leaves behind must build, pass the format check with its
       # generated migration, and pass its tests on its own.
@@ -1142,6 +1157,27 @@ jobs:
           Check ((Get-Status $dir).Count -eq 0) 'working tree clean'
           Complete-Checks
 
+      - name: Protect migration history and recover from malformed template sections
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
+          $dir = New-Clone 'cleanup-safety'
+          $migrations = [IO.Path]::Combine($dir, 'src/backend/MyProject.Infrastructure/Persistence/Migrations')
+          [void][IO.Directory]::CreateDirectory($migrations)
+          [IO.File]::WriteAllText([IO.Path]::Combine($migrations, 'Existing.cs'), '// existing migration')
+          [IO.File]::AppendAllText([IO.Path]::Combine($dir, 'docs/development.md'), "`n<!-- {INIT_TEMPLATE} -->`n")
+          Invoke-Git $dir @('add', '-A')
+          Invoke-Git $dir @('commit', '--quiet', '-m', 'test: add existing migration and unmatched marker')
+          $head = Invoke-Git $dir @('rev-parse', 'HEAD')
+          $r = Invoke-Init $dir @('--name', 'MyProjectApi', '--port', '14000', '--dry-run') @('-Name', 'MyProjectApi', '-Port', '14000', '-DryRun')
+          Check ($r.Code -eq 3 -and $r.Output.Contains('existing migrations')) 'preflight refuses to replace migrations'
+          Assert-Unchanged $dir $head 'existing migrations'
+          $r = Invoke-Init $dir $Fast.Bash $Fast.Ps
+          Check ($r.Code -eq 5 -and $r.Output.Contains('unbalanced template markers')) 'malformed section fails configuration'
+          Assert-Unchanged $dir $head 'malformed section'
+          Complete-Checks
+
       # The opt-in persists in the generated AppHost settings (read on every launch, so no
       # environment variable is needed) and selects the multiple-workspace README.
       - name: Multiple workspaces opt-in
@@ -1150,9 +1186,34 @@ jobs:
         run: |
           . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
           $dir = New-Clone 'multiple'
+          $custom = @('docs/design/preview/custom.png', 'docs/design/preview/polish/local.png',
+            'docs/design/study-custom.png', 'docs/sessions/2026-01-01-custom.md',
+            'docs/sessions/assets/custom.png', '.claude/skills/init-verify/local.md',
+            '.init/keep.txt', '.init/overlay/unlisted.md')
+          foreach ($file in $custom) {
+            $path = [IO.Path]::Combine($dir, $file)
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+            [IO.File]::WriteAllText($path, 'keep this file')
+          }
+          Invoke-Git $dir @('add', '-A')
+          Invoke-Git $dir @('commit', '--quiet', '-m', 'test: keep custom files next to template assets')
           $head = Invoke-Git $dir @('rev-parse', 'HEAD')
+          $r = Invoke-Init $dir ($Fast.Bash + '--dry-run') ($Fast.Ps + '-DryRun')
+          Check ($r.Code -eq 0) 'cleanup dry run succeeds'
+          $plan = ($r.Output -split '  Clean up    ')[-1]
+          $listed = ($plan -split '\r?\n\r?\n')[0].Trim() -split ',\s+'
+          $expected = [IO.File]::ReadAllLines([IO.Path]::Combine($dir, '.init/cleanup.txt')) | Where-Object { $_ -match '^[^#]' }
+          Check (($listed -join '|') -ceq ($expected -join '|')) 'dry run lists every template file in order'
+          foreach ($file in $custom) { Check (-not $plan.Contains($file)) "dry run keeps $file" }
+          Assert-Unchanged $dir $head 'cleanup dry run'
           $r = Invoke-Init $dir ($Fast.Bash + '--multitenancy') ($Fast.Ps + '-Multitenancy')
           Check ($r.Code -eq 0) "opt-in exits 0 (got $($r.Code))"
+          foreach ($file in $custom) {
+            Check ([IO.File]::ReadAllText([IO.Path]::Combine($dir, $file)) -ceq 'keep this file') "preserved $file"
+          }
+          Check (-not [IO.File]::Exists([IO.Path]::Combine($dir, 'unlisted.md'))) 'unlisted files are not copied'
+          node .init/check-output.mjs "$dir" MyProjectApi multiple
+          Check ($LASTEXITCODE -eq 0) 'multiple-workspace docs and assets'
           Check ($r.Output -cmatch '(?m)^  Workspaces  multiple \(stored in src/backend/MyProjectApi\.AppHost/appsettings\.json\)\r?$') 'plan and summary show the opt-in'
           Check ((Invoke-Git $dir @('rev-parse', 'HEAD^')) -eq $head) 'opt-in adds one commit'
           Check ((Get-Status $dir).Count -eq 0) 'working tree clean'
@@ -1185,11 +1246,15 @@ jobs:
       - name: No template links in files that survive init
         run: |
           set -euo pipefail
-          # Mirrors CLEANUP_PATHS in init.sh and $script:CleanupItems in init.ps1:
-          # change all three together. A trailing slash marks a directory.
-          cleanup=(init.sh init.ps1 .init/ docs/initialization.md 'docs/sessions/2*.md'
-            docs/sessions/assets/ .claude/skills/init-verify/ .github/workflows/claude.yml
-            .github/workflows/claude-code-review.yml .github/workflows/init-scripts.yml)
+          # The manifest is shared by both initializers. Require an explicit
+          # decision for new upstream screenshots, session notes and bootstrap files.
+          {
+            git ls-files .init .claude/skills/init-verify 'docs/sessions/2*.md' docs/sessions/assets \
+              docs/design/preview 'docs/design/study-*.png' docs/design/workspace-study.html
+            printf '%s\n' init.sh init.ps1 docs/initialization.md .github/workflows/{claude,claude-code-review,init-scripts}.yml
+          } | LC_ALL=C sort >"$RUNNER_TEMP/expected-cleanup"
+          grep -vE '^(#|$)' .init/cleanup.txt | LC_ALL=C sort >"$RUNNER_TEMP/actual-cleanup"
+          diff -u "$RUNNER_TEMP/expected-cleanup" "$RUNNER_TEMP/actual-cleanup"
           markers=(fpindej/netrock discord.gg/ pindej.cz)
           overlay=.init/overlay
           remove_list=.init/remove.txt
@@ -1197,49 +1262,25 @@ jobs:
             [ -e "$p" ] || { echo "::error::$p is missing"; exit 1; }
           done
 
-          dropped=()
-          # Identity removals, parsed as init does: skip blank and # lines, strip CR.
+          exclusions=()
           while IFS= read -r line || [ -n "$line" ]; do
             line=${line%$'\r'}
             case $line in '' | '#'*) continue ;; esac
             [ -n "${line//[[:space:]]/}" ] || continue
-            dropped+=("$line")
-          done <"$remove_list"
-          # Overlay targets: init replaces them with the overlay copy.
-          overlay_files=()
-          while IFS= read -r -d '' f; do
-            overlay_files+=("$overlay/$f")
-            dropped+=("$f")
-          done < <(git -C "$overlay" ls-files -z)
-          [ ${#overlay_files[@]} -gt 0 ] || { echo "::error::$overlay has no tracked files"; exit 1; }
+            exclusions+=(":(exclude,literal)$line")
+          done < <(cat "$remove_list" .init/cleanup.txt)
 
-          is_dropped() {
-            local f=$1 p rest
-            for p in "${dropped[@]}"; do
-              [[ $f == "$p" ]] && return 0
-            done
-            for p in "${cleanup[@]}"; do
-              case $p in
-                # Follows init's removal glob, which does not descend into
-                # subfolders, so a nested session file survives and is scanned.
-                'docs/sessions/2*.md')
-                  [[ $f == docs/sessions/2*.md ]] || continue
-                  rest=${f#docs/sessions/}
-                  [[ $rest == */* ]] || return 0
-                  ;;
-                */) [[ $f == "$p"* ]] && return 0 ;;
-                *) [[ $f == "$p" ]] && return 0 ;;
-              esac
-            done
-            return 1
-          }
-
+          # The template targets disappear. Their overlay sources survive under
+          # the target names, so keep scanning their contents for upstream links.
           files=()
           while IFS= read -r -d '' f; do
-            is_dropped "$f" && continue
+            files+=("$overlay/$f")
+            exclusions+=(":(exclude,literal)$f")
+          done < <(git -C "$overlay" ls-files -z)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::$overlay has no tracked files"; exit 1; }
+          while IFS= read -r -d '' f; do
             files+=("$f")
-          done < <(git ls-files -z)
-          files+=("${overlay_files[@]}")
+          done < <(git ls-files -z -- . "${exclusions[@]}")
           echo "Scanning ${#files[@]} files that survive init."
 
           args=()

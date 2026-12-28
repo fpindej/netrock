@@ -9,12 +9,11 @@
 - Run the [verify commands](#verify-before-a-pr) before you open a PR.
 - Deploying? See [Before You Ship](before-you-ship.md).
 
-The daily development loop: initialize once, then change, rebuild, regenerate and check.
+Start AppHost once per development session.
 
 ```mermaid
 flowchart TB
-    init["Run init script once"] --> run["Run AppHost"]
-    run --> code[Change code]
+    run["Run AppHost"] --> code[Change code]
     code --> mig["Entity changed?<br/>dotnet ef migrations add"]
     mig --> rebuild["Backend changed?<br/>Rebuild api in the Dashboard"]
     rebuild --> gen["API changed?<br/>pnpm run api:generate"]
@@ -37,7 +36,7 @@ Use these Claude Code skills; run each as a slash command. For a full feature, c
 | [`/add-permission`](../.claude/skills/add-permission/SKILL.md) | Add a permission constant across backend and frontend |
 | [`/gen-types`](../.claude/skills/gen-types/SKILL.md) | Regenerate frontend API types from the backend OpenAPI spec |
 
-Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all (19, plus the template-only `/init-verify`). Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
+Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all. Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
 
 ### Reviewing a new data path
 
@@ -48,7 +47,7 @@ Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui
 
 ## Design reference
 
-[docs/design/SPEC.md](design/SPEC.md) is the approved visual reference for every page: canvas, cards, page titles, sidebar, Home and the assistant. [workspace-study.html](design/workspace-study.html) is the study it describes, rendered in the four `study-*.png` images next to it with sample data only. Build new pages from the shared pieces that carry it (`PageHeader`, `ui/card`, `ui/button`, the semantic tokens in `themes.css`) and compare your screenshots with the study at 1440 before you call a page done.
+Use the [workspace design checklist](design/SPEC.md) and shared components (`PageHeader`, `ui/card`, `ui/button` and the tokens in `themes.css`). Compare desktop and phone layouts with [synthetic browser fixtures](../src/frontend/README.md#workspace-browser-checks).
 
 ## Customize appearance
 
@@ -275,11 +274,17 @@ The normal solution test command keeps database-free development fast. Without `
 
 CI fails the full backend run on any skipped test or empty test assembly. This includes intentional skips. Keep platform-specific checks in separate jobs. Initialized applications must also discover EF migrations. If you skipped migration creation during init, add your first migration before running CI. To reproduce the gate locally, run the full solution without filters. A focused filter can leave entire projects without matching tests.
 
+<!-- {INIT_TEMPLATE} -->
+
+In the uninitialized template, omit the `export TEST_REQUIRE_MIGRATIONS=1` line because the template ships without migrations.
+
+<!-- {INIT_END} -->
+
 ```bash
 (
   scratch=$(mktemp -d) || exit 1
   trap 'rm -rf "$scratch"' EXIT
-  if [ ! -f init.sh ]; then export TEST_REQUIRE_MIGRATIONS=1; fi
+  export TEST_REQUIRE_MIGRATIONS=1
   OPENAPI_EXPORT_PATH="$scratch/openapi.json" bash src/backend/test-postgres.sh \
     -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 )

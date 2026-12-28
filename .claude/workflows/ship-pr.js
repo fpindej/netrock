@@ -43,7 +43,7 @@ const LENS = {
   security: 'Security: authorization bypasses, deny by default, information leaks, PII in logs, URLs and errors, races, supply-chain risk.',
   frontend: 'Frontend correctness: Svelte 5 runes, API usage and generated types, i18n in every locale with natural wording and correct plurals, logical CSS, accessibility, tests.',
   ux: 'UX and visual consistency: reuse of existing components and patterns, copy, behaviour on mobile, tablet, desktop, ultrawide and short landscape viewports, 44px touch targets, no overflow, light and dark themes.',
-  devops: 'Infra and CI: Dockerfiles, Aspire, GitHub Actions semantics (needs, if: always(), result values), gates that fail in every failure mode, init.sh / init.ps1 parity.',
+  devops: 'Infra and CI: Dockerfiles, Aspire, GitHub Actions semantics (needs, if: always(), result values), gates that fail in every failure mode, cross-platform script parity.',
   deadcode: 'Dead code and stale references: anything this change made unused (members, DI registrations, i18n keys in every locale, CSS, test helpers, files), unused imports, commented-out code, stale comments and XML docs, FILEMAP.md rows, docs and .claude text. Prove each with git grep.',
   docs: 'Documentation accuracy: every claim, path, type name and setting in changed or affected docs matches the code; no em dashes.',
 }

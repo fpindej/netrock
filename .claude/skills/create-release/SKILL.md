@@ -29,7 +29,7 @@ argument-hint: "[major|minor|patch] or [vX.Y.Z]"
 - Intro paragraph: the release's highlights in plain language.
 - `## ⚠️ Upgrade notes` first, when anything applies. Each bullet starts with a bold area:
   - **API:** changed values or contracts, new error codes and status codes.
-  - **Existing projects:** migrations they must add. The template ships no migrations and `init.sh` generates `Initial`, so every schema change needs a note. Link the upgrade docs (`docs/multitenancy.md#upgrading-an-existing-project`, `docs/before-you-ship.md`) with `https://github.com/{owner}/{repo}/blob/{default-branch}/...` URLs.
+  - **Existing projects:** required migrations and rollout steps for every schema change. Link the upgrade docs (`docs/multitenancy.md#upgrading-an-existing-project`, `docs/before-you-ship.md`) with `https://github.com/{owner}/{repo}/blob/{default-branch}/...` URLs.
   - **Startup** or **First start:** behaviour that changes or can stop the app.
 - Then, omitting empty sections: `## New Features`, `## 🔒 Security`, `## Bug Fixes`, `## Improvements`, `## Documentation`, `## Infrastructure`.
 - Entries are `- Description (#PR)`; group related PRs on one line.

@@ -1,5 +1,5 @@
 ---
-description: Add a persisted domain type - a new table, BaseEntity subclass, EF Core configuration, DbSet in MyProjectDbContext, or an EF migration. Covers the entity skeleton and the template-versus-derived-project migration rule.
+description: Add a persisted domain type - a new table, BaseEntity subclass, EF Core configuration, DbSet in MyProjectDbContext, or an EF migration. Covers the entity skeleton and migration steps.
 user-invocable: true
 ---
 
@@ -61,15 +61,19 @@ internal class OrderConfiguration : BaseEntityConfiguration<Order>
 - Use the default `public` schema. Named schemas are only for the existing groups (`auth`, `audit`, `hangfire`).
 - Use `IBaseEntityRepository<T>` (open-generic registration) unless the entity needs a custom repository.
 - Client-facing failures get `Error` entries in `src/backend/MyProject.Shared/ErrorMessages.cs`. The code is `{nested_class}_{field_name}` in snake_case; `ErrorMessagesTests` enforces the format and global uniqueness.
-- The first real subclass unblocks the skipped `src/backend/tests/MyProject.Component.Tests/Persistence/BaseEntityRepositoryTests.cs` (issue #174).
+- Run the repository tests against disposable PostgreSQL with `bash src/backend/test-postgres.sh --filter FullyQualifiedName~BaseEntityRepositoryTests`.
 
 ## Migration
 
-- **Template** (`init.sh` at the repo root, no `Persistence/Migrations` folder): no migrations are committed. `init.sh` wipes the folder and creates the `Initial` migration for a derived project. Add no migration. List the schema change under Heads-up in the PR body so derived projects add the migration (/create-pr, `.claude/skills/create-pr/SKILL.md`).
-- **Derived project** (`Persistence/Migrations` exists): run `dotnet tool restore` (dotnet-ef is a local tool in `.config/dotnet-tools.json`), then:
+<!-- {INIT_TEMPLATE} -->
+
+- **Template** (`init.sh` at the repo root, no `Persistence/Migrations` folder): no migrations are committed. `init.sh` creates the `Initial` migration for a derived project. Add no migration. List the schema change under Heads-up in the PR body so derived projects add the migration (/create-pr, `.claude/skills/create-pr/SKILL.md`).
+
+<!-- {INIT_END} -->
+- **Initialized application**: run `dotnet tool restore` (dotnet-ef is a local tool in `.config/dotnet-tools.json`), then:
   ```bash
   dotnet ef migrations add {Name} --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
   ```
-  In development, the API applies migrations at startup (`InitializeDatabaseAsync`).
+  Run owner preparation before API startup. The local AppHost runs it automatically.
 
 Service, controller and API surface: /new-endpoint (`.claude/skills/new-endpoint/SKILL.md`).

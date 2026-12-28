@@ -39,13 +39,9 @@ init_data() {
     SKIP_FILES=(init.sh init.ps1)
     SKIP_EXTENSIONS=(png jpg jpeg gif ico webp woff woff2 ttf otf pdf zip)
 
-    # Step 12 (10.1). A trailing slash marks a directory. Mirrored by the
-    # template-identity job in .github/workflows/init-scripts.yml.
-    CLEANUP_PATHS=(init.sh init.ps1 .init/ docs/initialization.md 'docs/sessions/2*.md'
-        docs/sessions/assets/ .claude/skills/init-verify/ .github/workflows/claude.yml
-        .github/workflows/claude-code-review.yml .github/workflows/init-scripts.yml)
-    REQUIRED_CLEANUP=' init.sh init.ps1 .init/ '
-
+    CLEANUP_LIST='.init/cleanup.txt'
+    CLEANUP_PATHS=()
+    CLEANUP_INDEX=''
     OVERLAY_DIR='.init/overlay'
     REMOVE_LIST='.init/remove.txt'
 
@@ -696,15 +692,45 @@ check_ports() {
     [ -z "$BUSY_PORTS" ]
 }
 
+# One literal list drives the dry run, verification exclusions and step 12.
+# Never follow a directory link into another tree, including during overlay copy.
+safe_template_path() {
+    local p=$1
+    case "/$p/" in *//* | */../* | */./* | *\\* | *:*) return 1 ;; esac
+    while :; do
+        [ ! -L "$p" ] || return 1
+        [[ $p == */* ]] || return 0
+        p=${p%/*}
+    done
+}
+
 is_cleanup_path() {
-    case $1 in
-        init.sh | init.ps1 | .init/* | docs/initialization.md | docs/sessions/2*.md | \
-            docs/sessions/assets/* | .claude/skills/init-verify/* | .github/workflows/claude.yml | \
-            .github/workflows/claude-code-review.yml | .github/workflows/init-scripts.yml)
-            return 0
-            ;;
-    esac
-    return 1
+    [[ $CLEANUP_INDEX == *"$NL$1$NL"* ]]
+}
+
+load_cleanup() {
+    local p
+    safe_template_path "$CLEANUP_LIST" && [ -f "$CLEANUP_LIST" ] || return 1
+    CLEANUP_PATHS=()
+    CLEANUP_INDEX=$NL
+    while IFS= read -r p || [ -n "$p" ]; do
+        p=${p%"$CR"}
+        case $p in '' | '#'*) continue ;; esac
+        is_blank "$p" && continue
+        safe_template_path "$p" || return 1
+        case $p in
+            .init/overlay/*)
+                safe_template_path "${p#"$OVERLAY_DIR"/}" && [ -f "$p" ] || return 1 ;;
+            init.sh | init.ps1 | .init/*) [ -f "$p" ] || return 1 ;;
+            docs/design/* | docs/sessions/* | docs/initialization.md | .claude/skills/init-verify/* | .github/workflows/*)
+                [ -f "$p" ] || continue ;;
+            *) return 1 ;;
+        esac
+        CLEANUP_PATHS+=("$p")
+        CLEANUP_INDEX="$CLEANUP_INDEX$p$NL"
+    done <"$CLEANUP_LIST"
+    is_cleanup_path init.sh && is_cleanup_path init.ps1 && is_cleanup_path "$CLEANUP_LIST" &&
+        is_cleanup_path "$REMOVE_LIST" && is_cleanup_path "$OVERLAY_DIR/README.md"
 }
 
 # Files in scope for the content scan and the rename plan (9.1, 3.6). Sets TREE_FILES
@@ -853,14 +879,13 @@ collect_rename_plan() {
     done < <(printf '%s' "$lines" | LC_ALL=C sort)
 }
 
-# Overlay targets (9.2), sorted. Sets OVERLAY_TARGETS.
+# Only listed overlay files belong to the template.
 collect_overlay_targets() {
     local f
     OVERLAY_TARGETS=()
-    [ -d "$OVERLAY_DIR" ] || return 0
-    while IFS= read -r f; do
-        [ -n "$f" ] && OVERLAY_TARGETS+=("${f#"$OVERLAY_DIR"/}")
-    done < <(find "$OVERLAY_DIR" -type f 2>/dev/null | LC_ALL=C sort)
+    for f in "${CLEANUP_PATHS[@]}"; do
+        case $f in "$OVERLAY_DIR"/*) OVERLAY_TARGETS+=("${f#"$OVERLAY_DIR"/}") ;; esac
+    done
 }
 
 # Identity removals from remove.txt. Sets REMOVE_PATHS.
@@ -874,14 +899,6 @@ collect_remove_list() {
         is_blank "$line" && continue
         REMOVE_PATHS+=("$line")
     done <"$REMOVE_LIST"
-}
-
-session_files() {
-    local f
-    SESSION_FILES=()
-    for f in docs/sessions/2*.md; do
-        [ -f "$f" ] && SESSION_FILES+=("$f")
-    done
 }
 
 # ---------------------------------------------------------------------------
@@ -906,7 +923,7 @@ check_template() {
         row ok 'NETrock template (src/backend/MyProject.slnx)'
         return 0
     fi
-    if [ "$has" = 0 ] && [ ! -d .init ]; then
+    if [ "$has" = 0 ] && [ ! -f "$CLEANUP_LIST" ]; then
         n='<Name>'
         set -- src/backend/*.slnx
         if [ $# -eq 1 ] && [ -f "$1" ]; then
@@ -1286,6 +1303,16 @@ check_inputs() {
             hint 'Fix: delete them (leftovers from an earlier run), or roll back with the commands an earlier run printed.'
         fi
     fi
+    if [ "$NO_MIGRATION" = 0 ]; then
+        local migrations=src/backend/MyProject.Infrastructure/Persistence/Migrations
+        if ! safe_template_path "$migrations" || compgen -G "$migrations/*.cs" >/dev/null ||
+            compgen -G "$migrations/.*.cs" >/dev/null || [ -f "$migrations/.cs" ]; then
+            row x "$migrations: linked path or existing migrations. Use a fresh template or --no-migration."
+        fi
+    fi
+    if ! load_cleanup; then
+        row x "$CLEANUP_LIST: missing or unsafe template files"
+    fi
     if check_ports "$PORT"; then
         row ok "Ports $PORT-$((PORT + 10)) are free"
     else
@@ -1393,7 +1420,7 @@ git_plan_line() {
 }
 
 print_plan() {
-    local i id label width edit_list='' f n items=() cleanup p
+    local i id label width edit_list='' f n
     PHASE='plan'
     choose_log_path
     build_step_list
@@ -1481,25 +1508,11 @@ print_plan() {
         done < <(printf '%s' "$edit_list" | LC_ALL=C sort)
     fi
 
-    session_files
-    for p in "${CLEANUP_PATHS[@]}"; do
-        if [ "$p" = 'docs/sessions/2*.md' ]; then
-            if [ "$DRY_RUN" = 1 ]; then
-                for cleanup in ${SESSION_FILES[@]+"${SESSION_FILES[@]}"}; do
-                    items+=("$cleanup")
-                done
-            elif [ ${#SESSION_FILES[@]} -gt 0 ]; then
-                items+=("$p (${#SESSION_FILES[@]} files)")
-            fi
-        elif [[ $REQUIRED_CLEANUP == *" $p "* ]]; then
-            items+=("$p")
-        elif [[ $p == */ ]]; then
-            [ -d "${p%/}" ] && items+=("$p")
-        else
-            [ -f "$p" ] && items+=("$p")
-        fi
-    done
-    print_list_field 'Clean up' "${items[@]}"
+    if [ "$DRY_RUN" = 1 ]; then
+        print_list_field 'Clean up' "${CLEANUP_PATHS[@]}"
+    else
+        field 'Clean up' "${#CLEANUP_PATHS[@]} template files (see $CLEANUP_LIST)"
+    fi
 }
 
 confirm_plan() {
@@ -2074,8 +2087,12 @@ step_identity() {
     if [ ! -d "$OVERLAY_DIR" ]; then
         problem "$OVERLAY_DIR: not found"
     else
-        while IFS= read -r -d '' src; do
-            rel=${src#"$OVERLAY_DIR"/}
+        for rel in "${OVERLAY_TARGETS[@]}"; do
+            src="$OVERLAY_DIR/$rel"
+            if ! safe_template_path "$src" || ! safe_template_path "$rel"; then
+                problem "$rel: unsafe overlay path"
+                continue
+            fi
             dir=$(dirname -- "$rel")
             if [ ! -d "$dir" ] && ! err=$(mkdir -p -- "$dir" 2>&1); then
                 problem "$rel: $err"
@@ -2091,19 +2108,17 @@ step_identity() {
                 continue
             fi
             log_line "copy $rel"
-        done < <(find "$OVERLAY_DIR" -type f -print0 2>/dev/null)
+        done
     fi
     if [ ! -f "$REMOVE_LIST" ]; then
         problem "$REMOVE_LIST: not found"
     else
         collect_remove_list
         for line in ${REMOVE_PATHS[@]+"${REMOVE_PATHS[@]}"}; do
-            case $line in
-                /* | ../* | */../* | *'/..' | '..')
-                    problem "$line: not a path inside the project"
-                    continue
-                    ;;
-            esac
+            if ! safe_template_path "$line"; then
+                problem "$line: not a path inside the project"
+                continue
+            fi
             if [ ! -e "$line" ] && [ ! -L "$line" ]; then
                 problem "$line: listed in $REMOVE_LIST but not found"
                 continue
@@ -2210,7 +2225,9 @@ step_configure() {
     script="$PRIV_DIR/configure.sed"
     # Lines marked for the other workspace mode go first; the selected mode keeps its lines.
     if ! (umask 077 && printf '%s\n' \
+        '/^<!-- [{]INIT_TEMPLATE[}] -->[[:space:]]*$/,/^<!-- [{]INIT_END[}] -->[[:space:]]*$/d' \
         "/[{]INIT_IF_${drop}[}]/d" \
+        "s/<!-- [{]INIT_IF_${keep}[}] -->//g" \
         "s/[{]INIT_IF_${keep}[}]//g" \
         "s/[{]INIT_FRONTEND_PORT[}]/$PORT/g" \
         "s/[{]INIT_DASHBOARD_PORT[}]/$((PORT + 1))/g" \
@@ -2232,6 +2249,15 @@ step_configure() {
         problem 'searching the files failed (see the log)'
     else
         for f in ${SCAN_FILES[@]+"${SCAN_FILES[@]}"}; do
+            # A missing closing marker must never truncate the rest of a document.
+            if ! LC_ALL=C awk '
+                /^<!-- [{]INIT_TEMPLATE[}] -->[[:space:]]*$/ { if (inside) exit 1; inside=1 }
+                /^<!-- [{]INIT_END[}] -->[[:space:]]*$/ { if (!inside) exit 1; inside=0 }
+                END { if (inside) exit 1 }
+            ' "./$f"; then
+                problem "$f: unbalanced template markers"
+                continue
+            fi
             rewrite_file "$f" -f "$script" || continue
             [ "$REWRITE_CHANGED" = 1 ] && log_line "edit $f"
         done
@@ -2322,15 +2348,7 @@ step_build() {
 }
 
 step_migration() {
-    local dir="src/backend/$NAME.Infrastructure/Persistence/Migrations" entry
     step_begin 9
-    if [ -d "$dir" ]; then
-        for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
-            [ -e "$entry" ] || [ -L "$entry" ] || continue
-            rm -rf -- "$entry"
-            log_line "remove $entry"
-        done
-    fi
     run_step_command dotnet dotnet ef migrations add Initial --project "src/backend/$NAME.Infrastructure" \
         --startup-project "src/backend/$NAME.WebApi" --output-dir Persistence/Migrations --configuration Release --no-build || {
         fail_command_step
@@ -2444,48 +2462,23 @@ step_verify() {
 }
 
 step_cleanup() {
-    local p dir f err
+    local p dir err
     step_begin 12
+    destructive_guard || { problem "$GUARD_REASON"; fail_script_step; }
     for p in "${CLEANUP_PATHS[@]}"; do
-        case $p in
-            'docs/sessions/2*.md')
-                for f in docs/sessions/2*.md; do
-                    [ -f "$f" ] || continue
-                    if err=$(rm -f -- "./$f" 2>&1); then
-                        log_line "remove $f"
-                    else
-                        problem "$f: ${err:-remove failed}"
-                    fi
-                done
-                ;;
-            */)
-                dir=${p%/}
-                if [ -d "$dir" ] && [ ! -L "$dir" ]; then
-                    if err=$(rm -rf -- "./$dir" 2>&1); then
-                        log_line "remove $p"
-                    else
-                        problem "$p: ${err:-remove failed}"
-                    fi
-                elif [ "${REQUIRED_CLEANUP#* "$p" }" != "$REQUIRED_CLEANUP" ]; then
-                    problem "$p: not found"
-                else
-                    log_line "skip $p (not found)"
-                fi
-                ;;
-            *)
-                if [ -f "$p" ] || [ -L "$p" ]; then
-                    if err=$(rm -f -- "./$p" 2>&1); then
-                        log_line "remove $p"
-                    else
-                        problem "$p: ${err:-remove failed}"
-                    fi
-                elif [ "${REQUIRED_CLEANUP#* "$p" }" != "$REQUIRED_CLEANUP" ]; then
-                    problem "$p: not found"
-                else
-                    log_line "skip $p (not found)"
-                fi
-                ;;
-        esac
+        if ! safe_template_path "$p" || [ ! -f "$p" ]; then
+            problem "$p: missing or unsafe template file"
+        elif ! err=$(rm -- "./$p" 2>&1); then
+            problem "$p: ${err:-remove failed}"
+        else
+            log_line "remove $p"
+            # rmdir stops at the first nonempty directory, including ignored files.
+            dir=$p
+            while [[ $dir == */* ]]; do
+                dir=${dir%/*}
+                rmdir "./$dir" 2>/dev/null || break
+            done
+        fi
     done
     [ ${#PROBLEMS[@]} -eq 0 ] || fail_script_step
     step_ok

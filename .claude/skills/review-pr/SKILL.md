@@ -20,7 +20,7 @@ Runs in the main session, not `context: fork`: a forked Explore agent could not 
    | `backend-reviewer` | `src/backend/**` |
    | `frontend-reviewer` | `src/frontend/**` |
    | `ux-designer` | `src/frontend/src/routes/**`, `src/frontend/src/lib/components/**` (UI-visible changes) |
-   | `devops-reviewer` | `**/Dockerfile*`, `.github/**`, `src/backend/*.AppHost/**`, `src/backend/Directory.*.props`, `init.sh`, `init.ps1`, `.config/dotnet-tools.json`, `global.json` |
+   | `devops-reviewer` | `**/Dockerfile*`, `.github/**`, `src/backend/*.AppHost/**`, `src/backend/Directory.*.props`, `init.*`, `.config/dotnet-tools.json`, `global.json` |
    | `security-reviewer` | every PR |
 
    Each prompt carries the PR number and intent, the diff path, the review tree path, and that reviewer's slice of the changed files. Do not restate conventions. If the review tree is not the session's root, tell the reviewer to read `<tree>/CLAUDE.md` and the matching `<tree>/.claude/rules/{backend,frontend,infra}.md` first, because path-scoped rules only auto-load for the session's own tree. Mention that `api/auth/*` and `api/users` are unversioned on purpose, so it is not reported.

@@ -2,7 +2,7 @@
 
 <!-- Describe MyProject in one or two sentences. -->
 
-A .NET 10 API (Clean Architecture) with a SvelteKit (Svelte 5) frontend, created from the NETrock template.
+MyProject combines a .NET 10 API with a [SvelteKit frontend](src/frontend/README.md).
 
 ## Quick Start
 
@@ -22,7 +22,7 @@ dotnet run --project src/backend/MyProject.AppHost
 Aspire starts PostgreSQL, RustFS and MailPit as containers, then the API and the frontend dev server. The dashboard sign-in link appears in the console.
 
 {INIT_IF_SINGLE}This project starts with a single workspace. To support separate memberships and invitations later, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
-{INIT_IF_MULTIPLE}Aspire starts in multiple-workspace mode with one pending workspace. Init saves `DatabasePreparation:InitializeMultipleWorkspaces` in `src/backend/MyProject.AppHost/appsettings.json`, so a new shell needs no extra setup. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on the first preparation of an empty database. For existing single-workspace installations, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
+{INIT_IF_MULTIPLE}Aspire starts in multiple-workspace mode with one pending workspace. Aspire reads `DatabasePreparation:InitializeMultipleWorkspaces` from `src/backend/MyProject.AppHost/appsettings.json`, so a new shell needs no extra setup. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on the first preparation of an empty database. For existing single-workspace installations, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
 
 | Service | URL |
 |---|---|
@@ -63,6 +63,8 @@ Open **Platform → Assistant settings** to choose a model, save a provider key 
 | [docs/development.md](docs/development.md) | Daily workflow, debugging, tests |
 | [docs/architecture.md](docs/architecture.md) | Layers, dependencies, request flow |
 | [docs/features.md](docs/features.md) | What the backend and frontend provide |
+| [Workspace design](docs/design/SPEC.md) | Layout, accessibility and browser checks |
+| [Deployment gates](docs/security-assurance.md) | Evidence to collect before admitting customers |
 | [docs/security.md](docs/security.md) | Authentication, authorization, PII handling |
 | [docs/before-you-ship.md](docs/before-you-ship.md) | Checklist before any deployment |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common problems and fixes |

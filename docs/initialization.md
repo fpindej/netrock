@@ -8,6 +8,7 @@
 
 - [Run Init](#run-init)
 - [What Init Does](#what-init-does)
+- [What Init Keeps](#what-init-keeps)
 - [Options](#options)
 - [Input Rules](#input-rules)
 - [Dev Superuser](#dev-superuser)
@@ -51,7 +52,7 @@ To see the plan without changing anything, add `--dry-run` (`-DryRun`):
 ./init.sh --name Acme --port 14000 --dry-run
 ```
 
-A dry run runs the checks, prints the plan with every rename and every edited file, writes no log and exits 0. Without a terminal it needs `--name`.
+A dry run runs the checks, prints the plan with every rename, edited file and cleanup path, writes no log and exits 0. Without a terminal it needs `--name`.
 
 ### Workspace mode
 
@@ -88,7 +89,7 @@ A ZIP download without `.git` works: init creates a repository and a baseline co
 | Creating a git baseline commit | No repository, or a repository without commits |
 | Replacing template identity files | Always. Copies `.init/overlay/` (README, SECURITY, CONTRIBUTING, issue templates) and deletes `.github/FUNDING.yml` and `CODE_OF_CONDUCT.md` |
 | Renaming MyProject to `<Name>` | The name is not `MyProject`. Renames file contents and paths |
-| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, a local database password, the WebApi User Secrets ID and the workspace mode (AppHost settings and the generated README) |
+| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, a local database password, the WebApi User Secrets ID and the workspace mode (AppHost settings and both READMEs) |
 | Seeding the dev superuser | Always. Writes the email and password into `appsettings.Development.json` |
 | Restoring .NET tools | No `--no-migration` |
 | Restoring packages | The build runs |
@@ -96,7 +97,7 @@ A ZIP download without `.git` works: init creates a repository and a baseline co
 | Creating the initial migration | No `--no-migration` |
 | Running the tests | No `--no-build` |
 | Verifying the result | Always. Fails if any `{INIT_` placeholder or stale `MyProject` reference remains |
-| Removing template files | Always. Deletes the init scripts, `.init/`, this page, dated session docs, the `init-verify` skill and template-only workflows |
+| Removing template files | Always. Removes only the listed template files and empty directories. See [what stays](#what-init-keeps) |
 | Committing | No `--no-commit`. One commit: `chore: initialize <Name> from the NETrock template` |
 
 Steps that will not run are not numbered and are listed under `Skipped` in the plan. Init makes no intermediate commits. Command output goes to a log file in the OS temp folder (`netrock-init-<yyyyMMdd-HHmmss>.log`), never into the project; the path is printed when execution starts and on failure.
@@ -104,6 +105,20 @@ Steps that will not run are not numbered and are listed under `Skipped` in the p
 After successful initialization, the scripts store independent development keys for `Authentication:Jwt:Key`, `Authentication:ExternalProviders:EncryptionKey` and `Assistant:EncryptionKey` in the WebApi .NET User Secrets store. They enable assistant setup and leave chat off. If the SDK or store is unavailable, init warns, local sign-in uses the sample Development keys and the assistant stays disabled. See [local assistant setup](assistant.md#local-development).
 
 At the end, init prints the URLs and the dev login. In an interactive terminal it offers to start the app (`dotnet run --project src/backend/<Name>.AppHost`) unless you pass `--no-aspire`.
+
+---
+
+## What Init Keeps
+
+New applications get project and frontend READMEs with the selected workspace mode. The design spec keeps layout, interaction and accessibility checks. Generate fresh screenshots with the [workspace browser checks](../src/frontend/README.md#workspace-browser-checks). The security guide keeps deployment gates and verification steps. Collect evidence for your own release. Upstream test results cannot establish the safety of a customized application.
+
+The dry run lists replacements, early identity removals and final cleanup separately. Both scripts verify the application before removing their own files. The [cleanup list](../.init/cleanup.txt) names individual upstream captures, the interactive study, dated notes and assets, bootstrap tools and template workflows. Other files in those directories stay in place. Init still renames and configures project text throughout the tree. Use it only on a fresh copy. The migration step no longer empties `Persistence/Migrations`. If it already contains migration source files, preflight stops before making changes. Use `--no-migration` or `-NoMigration` to skip generation on a fresh template with its own migrations.
+
+- Keep `LICENSE`, the static icons and web manifest, design tokens, translations, test fixtures and application workflows.
+- Keep the EF tool manifest, generated migrations, database preparation, every file in `src/backend/database/` and the [PostgreSQL test runner](development.md#real-postgresql-tests). Preparation and tests use the row security installers and verifiers. Operators may need [ownership transfer](owner-transfer.md), [legacy lock reconciliation](legacy-lock-reconciliation.md), [cutover](workspace-cutover.md), [offline recovery](offline-operator-recovery.md) or the [multiple-workspace transition](enable-multiple-workspaces.md). A fresh installation does not need legacy cutover.
+- The upstream rehearsal scripts under `.claude/skills/init-verify/` depend on template revisions, synthetic upgrade data and the initializer itself. The application keeps its own fixtures and the operational procedures. Use the matching template revision separately to reproduce upstream rehearsals.
+
+**Existing projects** should never rerun init. On a review branch, compare your files with a disposable copy generated from the same template revision and workspace mode. Check local changes and search for each asset name in docs, source, scripts and workflows before removing a matching capture. Port useful instructions manually. Review the diff, check links and run builds and tests with disposable data. Keep migration history, SQL, licensing and local customizations intact.
 
 ---
 
@@ -225,6 +240,8 @@ With `--keep-on-failure`, "Rolled back" becomes "kept as is".
 ---
 
 ## CI and Scripted Runs
+
+Template CI runs the [Playwright smoke tests](../src/frontend/README.md#end-to-end-smoke-tests) on separate disposable stacks for the single-workspace default and the `--multitenancy` opt-in. Initialized projects run once with their existing settings.
 
 Without a terminal, init never prompts. Pass `--yes` and `--name`, or it exits 2:
 

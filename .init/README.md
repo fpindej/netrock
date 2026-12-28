@@ -1,9 +1,11 @@
-# .init (template only)
+# Template files used by init
 
-`init.sh` and `init.ps1` consume this folder and delete it at the end of a successful run.
+Both scripts and the Template identity job share two lists of literal, repository-relative files. Use forward slashes, one path per line. A leading `#` starts a comment.
 
-- `overlay/` holds project-neutral versions of files that carry the template's identity. Init copies every file in it over the same path at the repository root before the rename and placeholder passes, so `MyProject` and `{INIT_*}` tokens in these files are rewritten like any other file.
-- `remove.txt` lists identity files that init deletes (one repository-relative path per line).
-- A line holding `{INIT_IF_SINGLE}` or `{INIT_IF_MULTIPLE}` is kept only for that workspace mode: init strips the token from the selected mode's lines and deletes the other mode's lines whole. Use it in any file init rewrites (the overlay README, AppHost `appsettings.json`). A leftover token fails the placeholder check.
+- `remove.txt` lists the identity files removed in step 2.
+- `cleanup.txt` lists the template files removed in step 12. Add new upstream captures, dated session notes, session assets and bootstrap files here. Keep entries for the lists themselves. Unlisted neighbors stay in place.
+- Entries under `overlay/` also supply replacement files in step 2. Keep the targets in sync with their template counterparts. Init applies the name and configuration passes to the copies.
+- A line containing `{INIT_IF_SINGLE}` or `{INIT_IF_MULTIPLE}` survives only in that mode. Markdown may wrap the token in an HTML comment at the start of the line, as in the frontend README.
+- In shared guidance, put template-only sections between standalone `<!-- {INIT_TEMPLATE} -->` and `<!-- {INIT_END} -->` lines. Do not nest blocks. Keep application instructions outside them.
 
-When you change README.md, SECURITY.md, CONTRIBUTING.md or the issue templates of the template, check whether the overlay needs the same change.
+Run `node .init/check-output.mjs <generated-directory> <name> <single|multiple>` from the template to check a disposable initialized copy. See [initialization](../docs/initialization.md#what-init-keeps).

@@ -24,7 +24,7 @@ Backend layers: WebApi -> Application <- Infrastructure -> Domain + Shared
 - NuGet versions in `src/backend/Directory.Packages.props` only - never in `.csproj`
 - `api/auth/*` and `api/users` are deliberately unversioned (not under `/api/v1`); never propose versioning them
 - LTS .NET only: no STS target frameworks; framework-aligned package majors wait for the next LTS TFM move
-- The template ships no EF migrations; a schema change goes under Heads-up in the PR and in the release Upgrade notes
+- For schema changes, follow the migration rules in `.claude/rules/backend.md`. Describe the change in the PR and release notes.
 
 ### Frontend
 
@@ -91,7 +91,13 @@ End-to-end smoke tests: with the AppHost running, `cd src/frontend && pnpm run t
 
 `check` compiles the Paraglide messages itself and must report 0 errors.
 
-Runtime or visual changes: in the template (while `.claude/skills/init-verify/` exists) use `/init-verify`; the un-initialized AppHost has placeholder config. Derived projects: `dotnet run --project src/backend/MyProject.AppHost` (needs Docker).
+<!-- {INIT_TEMPLATE} -->
+
+In the template, use `/init-verify` for runtime or visual changes. The uninitialized AppHost has placeholder configuration. Never commit EF migrations to the template.
+
+<!-- {INIT_END} -->
+
+In an initialized project, run `dotnet run --project src/backend/MyProject.AppHost` with Docker for runtime or visual changes.
 
 ## Pointers
 

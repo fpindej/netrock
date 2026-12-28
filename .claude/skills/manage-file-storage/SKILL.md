@@ -27,7 +27,7 @@ Traps in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/S
 
 **`HasAvatar`:** this is a schema change and a breaking API change. It lives on `ApplicationUser` (`Infrastructure/Features/Authentication/Models/ApplicationUser.cs`) and flows through `UserOutput`, `AdminUserOutput`, `UserResponse`, `AdminUserResponse`, `UserMapper`, `AdminMapper`, `UserService` and `AdminService`.
 - Regenerate the frontend types with /gen-types (`.claude/skills/gen-types/SKILL.md`) and note the change in the commit body.
-- Migration: see /new-entity (`.claude/skills/new-entity/SKILL.md`). The template adds none and lists the change under Heads-up; a derived project adds one.
+- Migration: see /new-entity (`.claude/skills/new-entity/SKILL.md`).
 
 **Audit:** remove `AuditActions.AvatarUpload` and `AvatarRemove`, their cases in `src/frontend/src/lib/utils/audit.ts`, and the `audit_action_avatar*` keys in every locale.
 

@@ -135,7 +135,7 @@ Its first deploy starts a new key ring, so earlier links stop working and users 
 
 For v2.6.3, use the [combined migration](multitenancy.md#upgrading-an-existing-project). The examples below identify changes for earlier or intermediate snapshots. Generate only the delta your application needs.
 
-Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deployment.
+Generate and review the additive migration in your initialized application. Apply it before deployment.
 
 ```bash
 dotnet ef migrations add AddWorkspaceDirectory --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
@@ -154,7 +154,7 @@ Owner preparation grants the runtime read-only access to the installation record
 <details>
 <summary>Project initialized before sign-in sessions were recorded</summary>
 
-Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+Generate and review the additive migration in your initialized application. Apply it before deploying the API.
 
 ```bash
 dotnet ef migrations add AddUserSessions --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
@@ -169,7 +169,7 @@ Verify that an old access token and an old refresh token both return 401. A fres
 <details>
 <summary>Project initialized before sessions recorded a verified sign-in</summary>
 
-Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+Generate and review the additive migration in your initialized application. Apply it before deploying the API.
 
 ```bash
 dotnet ef migrations add AddSessionVerifiedSignIn --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
@@ -182,7 +182,7 @@ This adds the nullable `VerifiedSignInAt` column and the `CK_Session_VerifiedSig
 <details>
 <summary>Project initialized before administrative locks were recorded separately</summary>
 
-Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+Generate and review the additive migration in your initialized application. Apply it before deploying the API.
 
 ```bash
 dotnet ef migrations add AddAdministrativeLocks --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
@@ -190,7 +190,7 @@ dotnet ef migrations add AddAdministrativeLocks --project src/backend/MyProject.
 
 This creates `auth.AdministrativeLocks` and `auth.OwnershipRevocations` and adds the nullable approval receipt, `CK_WorkspaceMembership_Approval` check constraint and active owner index to `auth.WorkspaceMemberships`. Authentication checks `auth.AdministrativeLocks` on each request. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
 
-**Upgrade hold for #828.** Keep the application offline and follow the [legacy lock reconciliation guide](legacy-lock-reconciliation.md) for every active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
+**Upgrading a database with legacy locks.** Keep the application offline and follow the [legacy lock reconciliation guide](legacy-lock-reconciliation.md) for every active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
 
 </details>
 
@@ -217,7 +217,7 @@ Check the effective configuration of the running API before upgrading. Projects 
 
 ### OAuth Providers
 
-Before granting a platform role or workspace ownership, have the account holder review **Settings → Connected Accounts** and remove unneeded links. Require a successful local two-factor sign-in for each of these accounts. Verify enrollment again after recovery, an administrative 2FA reset or a role change. NETrock does not enforce that deployment policy.
+Before granting a platform role or workspace ownership, have the account holder review **Settings → Connected Accounts** and remove unneeded links. Require a successful local two-factor sign-in for each of these accounts. Verify enrollment again after recovery, an administrative 2FA reset or a role change. The application does not enforce that deployment policy.
 
 - An account with local 2FA or any platform role must sign in before connecting a new provider. Invited operators need their set-password link first. For other accounts, including workspace owners without those protections, verified email on both sides can create a link.
 - Existing links survive promotion and 2FA enrollment. Provider sign-in skips the local second factor. Verify email, MFA and recovery policies at each provider before enabling it. Leave it disabled if you cannot enforce the required assurance.
@@ -299,7 +299,7 @@ The API image strips `appsettings.Development.json` and `appsettings.Testing.jso
 
 ### Database preparation
 
-Choose the mode before preparing a new database. The default is a single workspace. With `--multitenancy` or `-Multitenancy`, Aspire passes the opt-in to the preparation process, including in its published manifest. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on that process for the first run. Either mode creates one pending workspace. An existing single-workspace installation requires the [offline transition](enable-multiple-workspaces.md#change-an-existing-installation). A conflicting opt-in stops preparation, possibly after schema migrations have run.
+Choose the mode before preparing a new database. Check the [project README](../README.md) and AppHost settings. With `DatabasePreparation:InitializeMultipleWorkspaces=true`, Aspire passes the opt-in to the preparation process, including in its published manifest. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on that process for the first run. Either mode creates one pending workspace. An existing single-workspace installation requires the [offline transition](enable-multiple-workspaces.md#change-an-existing-installation). A conflicting opt-in stops preparation, possibly after schema migrations have run.
 
 For upgrades from v2.6.3, check which role owns the database and application objects. If they belong to `postgres`, follow the [offline owner transfer guide](owner-transfer.md) first. Rehearse on an isolated restore before the maintenance window. Keep the application offline until the [legacy lock reconciliation](legacy-lock-reconciliation.md) and all remaining upgrade checks are complete.
 

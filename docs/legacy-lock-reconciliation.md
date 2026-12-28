@@ -67,4 +67,4 @@ For each `administrative` decision, one `audit."AuditEvents"` row, one `auth."Ad
 
 ## Verification
 
-While `.claude/skills/init-verify/` exists (template repository only), `.claude/skills/init-verify/scripts/legacy-lock-verify.sh` runs these files against a disposable PostgreSQL 18 container loaded with the upgraded v2.6.3 schema and fixture. It covers the worklist, dry run, apply, clean repeat and every rejection above, and checks that each rejected run leaves the database unchanged.
+The PostgreSQL rehearsal in the matching template revision runs these files against a disposable PostgreSQL 18 container loaded with the upgraded v2.6.3 schema and fixture. It covers the worklist, dry run, apply, clean repeat and every rejection above, and checks that each rejected run leaves the database unchanged.
