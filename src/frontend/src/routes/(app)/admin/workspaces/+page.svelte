@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { Plus } from '@lucide/svelte';
+	import { ChevronDown, Plus } from '@lucide/svelte';
 	import { adminRoutes } from '#lib/config';
 	import { EntityId, PageHeader } from '#lib/components/common';
 	import { Pagination } from '#lib/components/admin';
@@ -72,6 +72,44 @@
 		<Card.Header>
 			<Card.Title>{m.workspace_catalog_title({ count: data.catalog.totalCount })}</Card.Title>
 			<Card.Description>{m.workspace_catalog_hint()}</Card.Description>
+			<!-- The directory can't tell whether an owner is still eligible, so this explains every route once instead of per row. -->
+			<details class="group text-sm">
+				<summary
+					class="flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-md font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+				>
+					<span class="min-w-0">{m.workspace_catalog_ownership_help()}</span>
+					<ChevronDown aria-hidden="true" class="size-4 shrink-0 group-open:rotate-180" />
+				</summary>
+				<dl class="grid max-w-prose gap-3 py-1">
+					<div>
+						<dt class="font-medium">{m.workspace_catalog_ownership_owner_title()}</dt>
+						<dd class="text-muted-foreground">
+							{m.workspace_catalog_ownership_owner({
+								members: m.workspace_members(),
+								offer: m.workspace_transfer_action(),
+								home: m.nav_dashboard()
+							})}
+						</dd>
+					</div>
+					<div>
+						<dt class="font-medium">{m.workspace_catalog_pending()}</dt>
+						<dd class="text-muted-foreground">
+							{m.workspace_catalog_ownership_first({ nominate: m.workspace_catalog_nominate() })}
+						</dd>
+					</div>
+					<div>
+						<dt class="font-medium">{m.workspace_catalog_ownership_recovery_title()}</dt>
+						<dd class="text-muted-foreground">
+							{m.workspace_catalog_ownership_recovery({
+								recover: m.workspace_catalog_recover(),
+								diagnostics: m.workspace_support_diagnostics(),
+								frozen: m.workspace_support_frozen_label(),
+								active: m.workspace_catalog_active()
+							})}
+						</dd>
+					</div>
+				</dl>
+			</details>
 		</Card.Header>
 		<Card.Content class="space-y-5">
 			<ul class="divide-y">

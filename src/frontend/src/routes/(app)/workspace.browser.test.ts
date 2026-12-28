@@ -2092,3 +2092,77 @@ it('switches the rail and palette from owner to limited membership on the same a
 	expect(dialog.element().textContent).not.toContain(m.workspace_members());
 	await userEvent.keyboard('{Escape}');
 });
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)(
+	'explains ownership changes once in the directory at %i in %s',
+	async (width, locale) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = 'pine';
+		root.classList.toggle('dark', width === 320);
+		route.url = new URL('http://localhost/admin/workspaces');
+		const user = account('operator');
+		user.permissions.push('workspaces.manage');
+		const catalog = {
+			multiple: true,
+			totalCount: 2,
+			items: [
+				{
+					id: first,
+					name: 'North Studio',
+					status: 'Active' as const,
+					offerId: null,
+					offerExpiresAt: null
+				},
+				{
+					id: second,
+					name: 'South Studio',
+					status: 'Pending' as const,
+					offerId: null,
+					offerExpiresAt: null
+				}
+			]
+		};
+		const screen = await render(Workspace, { user, catalog, destinations: [] });
+		const help = screen.getByText(m.workspace_catalog_ownership_help());
+		await help.click();
+		await expect
+			.element(screen.getByText(m.workspace_catalog_ownership_owner_title()))
+			.toBeVisible();
+		await expect
+			.element(screen.getByText(m.workspace_catalog_ownership_recovery_title()))
+			.toBeVisible();
+		expect(content().querySelector('a[href^="/t/"]')).toBeNull();
+		await settle();
+		expect(root.scrollWidth).toBe(width);
+		expect(content().scrollWidth).toBe(content().clientWidth);
+		await checkAccessibility();
+		await capture('workspace-ownership-' + width);
+		await help.click();
+		await expect
+			.element(screen.getByText(m.workspace_catalog_ownership_owner_title()))
+			.not.toBeVisible();
+	}
+);
+
+it('does not tell an operator there are no memberships during a failed recheck', async () => {
+	await page.viewport(1440, 900);
+	const { screen } = await roleFixture();
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	await screen.rerender({ user });
+	get.mockResolvedValueOnce({ response: new Response(null, { status: 503 }) });
+	window.dispatchEvent(new Event('focus'));
+	await expect
+		.element(screen.getByRole('heading', { name: m.workspace_unavailable() }))
+		.toBeVisible();
+	await expect
+		.element(
+			screen.getByRole('button', { name: m.workspace_failed() + ' ' + m.workspace_reload() })
+		)
+		.toBeVisible();
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+});

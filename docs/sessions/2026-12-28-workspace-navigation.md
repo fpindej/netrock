@@ -24,6 +24,8 @@ The URL identifies the workspace in each tab. Existing query views and the roles
 
 Synthetic fixtures show [the owner view](assets/2026-12-28-workspace-navigation/workspace-access-1440.png), [collapsed navigation](assets/2026-12-28-workspace-navigation/workspace-rail.png), [search](assets/2026-12-28-workspace-navigation/workspace-commands.png) and [the Czech drawer](assets/2026-12-28-workspace-navigation/workspace-drawer-320.png). See [the browser checks](../../src/frontend/README.md#workspace-browser-checks) to reproduce them.
 
+The directory explains [who can transfer ownership](assets/2026-12-28-workspace-navigation/workspace-ownership-1440.png) in one disclosure, also [in Czech on mobile](assets/2026-12-28-workspace-navigation/workspace-ownership-320.png). It never derives eligibility from the lifecycle badge. At 375 px the Roles link closes the drawer and focuses the card, including a second visit to the same fragment.
+
 ## Follow-Up Items
 
 - [ ] Check native screen reader announcements and real touch devices before release.
