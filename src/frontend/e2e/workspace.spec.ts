@@ -105,6 +105,55 @@ async function readMembershipId(page: Page) {
 	return id;
 }
 
+/** Exercise a real mouse drop and the normal keyboard alternative on the same ladder. */
+async function arrangeRoles(page: Page) {
+	const dialog = page.getByRole('dialog');
+	const ladder = page.locator('#workspace-roles');
+	for (const role of ['Support', 'Supervisor']) {
+		await ladder.getByRole('button', { name: 'Create Role' }).click();
+		await dialog.getByRole('textbox').fill(role);
+		await dialog.getByRole('checkbox', { name: 'View roles' }).click();
+		if (role === 'Supervisor') {
+			await dialog.getByRole('checkbox', { name: 'Manage lower-level members' }).click();
+			await expect(dialog.getByText(/Move this role above/)).toBeVisible();
+		}
+		await dialog.getByRole('button', { name: 'Create Role' }).click();
+		await expect(ladder.getByRole('heading', { name: role, exact: true })).toBeVisible();
+	}
+	const supervisor = ladder.getByRole('article', { name: 'Supervisor', exact: true });
+	const handle = supervisor.locator('[data-drag-handle]');
+	await handle.scrollIntoViewIfNeeded();
+	await handle.hover();
+	await page.mouse.down();
+	const position = await handle.boundingBox();
+	if (!position) throw new Error('Role handle missing');
+	await page.mouse.move(position.x + 40, position.y + 12, { steps: 5 });
+	const gap = ladder.locator('[data-role-drop]').filter({ hasText: 'New level here' }).first();
+	await gap.hover();
+	const dropped = page.waitForResponse(
+		(r) => r.request().method() === 'PUT' && r.url().endsWith('/position')
+	);
+	await page.mouse.up();
+	expect((await dropped).status()).toBe(204);
+	// The response precedes the refreshed catalog. A card can also be first in a tie.
+	await expect(ladder.getByText('Same level', { exact: true })).toHaveCount(0);
+	await expect(ladder.getByRole('article').first()).toHaveAccessibleName('Supervisor');
+	await page.setViewportSize({ width: 375, height: 812 });
+	const move = ladder.getByRole('button', { name: 'Move role Support' });
+	await move.press('Enter');
+	await dialog.getByRole('radio', { name: /Join Supervisor/ }).press('Space');
+	await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+	await expect(ladder.getByText('Same level', { exact: true })).toBeVisible();
+	await move.press('Enter');
+	await dialog
+		.getByRole('radio', { name: /No authority/ })
+		.last()
+		.press('Space');
+	await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+	await expect(ladder.getByText('Same level', { exact: true })).toHaveCount(0);
+	await page.setViewportSize({ width: 1280, height: 720 });
+}
+
 // First ownership is permanent. Only run on a newly initialized, disposable stack.
 // The last owner cannot be deleted while they hold ownership.
 if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
@@ -263,6 +312,11 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await openPage(second, orchard);
 			await expect(second.getByLabel('Workspace name')).toHaveValue('Orchard');
 
+			await second.getByText('View my access', { exact: true }).click();
+			await expect(second.getByText('Manage lower-level members', { exact: true })).toBeVisible();
+			await expect(second.getByText('Use the assistant', { exact: true })).toBeVisible();
+			await arrangeRoles(second);
+
 			// Give another account access to Orchard alone. Removing that membership must
 			// invalidate its open URL without changing the owner's other workspace.
 			const invitee = await accounts.create();
@@ -300,6 +354,22 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 
 				await openPage(second, second.url());
 				await expect(second.getByText(invitee.email, { exact: true })).toHaveCount(0);
+				const row = second
+					.getByRole('listitem')
+					.filter({ has: second.getByText(localId, { exact: true }) });
+				await row.getByRole('button', { name: 'Edit roles' }).click();
+				const roles = second.getByRole('dialog');
+				await roles.getByRole('checkbox', { name: 'Supervisor' }).click();
+				await roles.getByRole('button', { name: 'Save roles' }).click();
+				await expect(row.getByText('Supervisor', { exact: true })).toBeVisible();
+				const delegated = await member.reload();
+				expect(delegated?.status()).toBe(200);
+				await member.getByRole('link', { name: 'Members', exact: true }).click();
+				await expect(member.getByRole('heading', { name: /Members/ }).first()).toBeVisible();
+				await expect(member.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
+				await expect(member.getByRole('button', { name: 'Edit roles' })).toHaveCount(0);
+				await expect(member.getByText('You cannot change your own membership.')).toBeVisible();
+				await openPage(member, orchard);
 				await second
 					.getByRole('listitem')
 					.filter({ has: second.getByText(localId, { exact: true }) })

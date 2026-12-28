@@ -54,7 +54,12 @@
 				: await browserClient.POST('/api/v1/t/{tenantId}/invitations', {
 						params: { path: { tenantId } },
 						signal,
-						body: { expectedMembershipId, email: email.trim(), roleId: role?.id ?? null }
+						body: {
+							expectedMembershipId,
+							email: email.trim(),
+							roleId: role?.id ?? null,
+							roleRevision: role ? inventory?.revision : undefined
+						}
 					});
 			if (signal.aborted) return;
 			if (response.status === (invitation ? 204 : 201)) {

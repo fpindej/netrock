@@ -335,6 +335,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/roles/{roleId}/placements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists places for a role in this workspace. */
+		get: operations['WorkspaceRoles_ListWorkspaceRolePlacements'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/roles/{roleId}/position': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Moves a workspace role to a relative level. */
+		put: operations['WorkspaceRoles_SetWorkspaceRolePosition'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/roles/{roleId}/name': {
 		parameters: {
 			query?: never;
@@ -2576,11 +2610,15 @@ export interface components {
 		ExpectedWorkspaceMember: {
 			roleIds: string[];
 			isSuspended: boolean;
+			roleRevision?: null | string;
 		};
-		/** @description Original role values used for optimistic concurrency. Neither field grants authority. */
+		/** @description Original role values used for optimistic concurrency. No field grants authority. */
 		ExpectedWorkspaceRole: {
 			name: string;
 			permissions: string[];
+			/** Format: int32 */
+			rank?: null | number;
+			revision?: null | string;
 		};
 		/** @description Request to handle the OAuth2 provider callback with authorization code and state. */
 		ExternalCallbackRequest: {
@@ -2651,6 +2689,7 @@ export interface components {
 			email: string;
 			/** Format: uuid */
 			roleId: null | string;
+			roleRevision?: null | string;
 		};
 		/** @description Explicitly supply null if no offer is outstanding, or the ID of the offer to replace. */
 		IssueOwnerOfferRequest: {
@@ -2887,6 +2926,15 @@ export interface components {
 			scope: components['schemas']['RoleScope'];
 			/** @description The permission values in this category. */
 			permissions: string[];
+		};
+		/** @description Move relative to a local role. Only the base level and a lone role moving above it omit the anchor. */
+		PositionWorkspaceRoleRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expectedRevision: string;
+			/** Format: uuid */
+			anchorRoleId: null | string;
+			placement: components['schemas']['RolePlacement'];
 		};
 		ProblemDetails: {
 			type?: null | string;
@@ -3619,6 +3667,8 @@ export interface components {
 			membershipId: string;
 			/** @description Whether this member is an approved owner. */
 			isOwner: boolean;
+			/** @description Whether this member may open member administration. Individual actions need a fresh decision. */
+			canManageMembers: boolean;
 			/** @description Sorted effective workspace grants. Excludes global permissions. */
 			permissions: string[];
 		};
@@ -3717,6 +3767,8 @@ export interface components {
 			membershipId: string;
 			items: components['schemas']['PendingWorkspaceInvitationResponse'][];
 		};
+		/** @enum {string} */
+		WorkspaceManagementLock: 'OwnerOnly' | 'Self' | 'Level' | 'Grants' | 'Delegation';
 		/** @description Local membership details. Only confirmed addresses after account setup are shown, masked. CanGrantRoles covers additions. CanManage still permits removals. */
 		WorkspaceMemberResponse: {
 			/** Format: uuid */
@@ -3727,8 +3779,9 @@ export interface components {
 			roleIds: string[];
 			canManage: boolean;
 			canGrantRoles: boolean;
+			lockReason: null | components['schemas']['WorkspaceManagementLock'];
 		};
-		/** @description Page bound to the workspace and the viewing owner's current membership. */
+		/** @description Page bound to the workspace and the viewing administrator's current membership. */
 		WorkspaceMembersResponse: {
 			/** Format: uuid */
 			tenantId: string;
@@ -3747,6 +3800,11 @@ export interface components {
 			/** Format: uuid */
 			id: string;
 		};
+		/** @description Server-calculated local places, highest first. Only submit options marked canPlace. */
+		WorkspaceRolePlacementsResponse: {
+			revision: string;
+			options: components['schemas']['RolePlacementOptionResponse'][];
+		};
 		/** @description One local role, including suspended members in its holder count. */
 		WorkspaceRoleResponse: {
 			/** Format: uuid */
@@ -3757,6 +3815,7 @@ export interface components {
 			permissions: string[];
 			/** Format: int32 */
 			holderCount: number;
+			assignmentLock: null | components['schemas']['WorkspaceManagementLock'];
 		};
 		/** @description Current role inventory and available explicit grants for this workspace. */
 		WorkspaceRolesResponse: {
@@ -3765,6 +3824,7 @@ export interface components {
 			canManage: boolean;
 			roles: components['schemas']['WorkspaceRoleResponse'][];
 			grantablePermissions: string[];
+			revision: string;
 		};
 		/** @description Aggregate counts only. Never names, identifiers or details of members, roles or invitations. */
 		WorkspaceSupportDiagnosticsResponse: {
@@ -4638,7 +4698,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Invitation pending or concurrent change (workspace_invitation_pending, workspace_change_busy). */
+			/** @description Invitation pending or concurrent change (workspace_invitation_pending, workspace_change_busy, workspace_role_changed). */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -4780,7 +4840,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Workspace ownership is required (auth_insufficient_permissions). */
+			/** @description Ownership or active member delegation is required (auth_insufficient_permissions). */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4850,7 +4910,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Only an owner can edit ordinary members (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			/** @description Member or role outside delegated authority (auth_insufficient_permissions, workspace_level_protected, workspace_grants_protected, workspace_delegation_protected).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4929,7 +4989,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Only an owner can edit ordinary members (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			/** @description Member or role outside delegated authority (auth_insufficient_permissions, workspace_level_protected, workspace_grants_protected, workspace_delegation_protected).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -5310,7 +5370,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Ownership or a local roles.view grant is required (auth_insufficient_permissions). */
+			/** @description Ownership, active member delegation or a local roles.view grant is required (auth_insufficient_permissions). */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -5400,6 +5460,153 @@ export interface operations {
 				};
 			};
 			/** @description Name taken or concurrent write (roles_role_name_taken, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_ListWorkspaceRolePlacements: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Relative places and the displayed revision. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceRolePlacementsResponse'];
+				};
+			};
+			/** @description Conflicting selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or role unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_SetWorkspaceRolePosition: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PositionWorkspaceRoleRequest'];
+			};
+		};
+		responses: {
+			/** @description Placement saved. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid place or unverified holders (bad_request, validation_failed, workspace_invalid_role, roles_position_no_room, roles_rank_requires_verified_holders). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace, role or anchor unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_role_changed, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

@@ -2,7 +2,7 @@
 	import * as RadioGroup from '#lib/components/ui/radio-group';
 	import { Label } from '#lib/components/ui/label';
 	import { Lock, MailWarning } from '@lucide/svelte';
-	import type { AdminRole, RolePlacementOption } from '#lib/types';
+	import type { RolePlacementOption } from '#lib/types';
 	import {
 		cn,
 		getPlacementGapContext,
@@ -11,6 +11,7 @@
 		getPlacementPreview,
 		getPlacementRows,
 		needsVerifiedHoldersHint,
+		type PlacementRole,
 		type MovedRole
 	} from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
@@ -19,8 +20,8 @@
 		/** The role being moved. */
 		role: MovedRole;
 		/** The roles list, for the level names and the preview (display only). */
-		roles: AdminRole[];
-		/** The places from `GET /api/v1/admin/roles/{id}/placements`, highest first. */
+		roles: PlacementRole[];
+		/** The places for this catalog, highest first. */
 		options: RolePlacementOption[];
 		/** The index of the chosen option in `options`, as a string; empty when none is chosen. */
 		value?: string;

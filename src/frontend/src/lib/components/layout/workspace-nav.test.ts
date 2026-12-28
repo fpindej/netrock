@@ -6,6 +6,7 @@ const owner = {
 	membershipId: '00000000-0000-0000-0000-00000000000c',
 	name: 'North',
 	permissions: [],
+	canManageMembers: true,
 	isOwner: true
 };
 const base = 't/' + owner.tenantId;
@@ -30,7 +31,7 @@ it('refuses missing and mismatched workspace authority', () => {
 });
 
 it('separates local role visibility and assistant use from ownership', () => {
-	const access = { ...owner, isOwner: false, permissions: ['roles.view'] };
+	const access = { ...owner, canManageMembers: false, isOwner: false, permissions: ['roles.view'] };
 	const links = workspaceLinks(access, url('?view=assistant'), { available: true, tabOpen: false });
 	expect(links.map((item) => item.path)).toEqual([
 		base,
@@ -40,6 +41,18 @@ it('separates local role visibility and assistant use from ownership', () => {
 	expect(links[0]?.active).toBe(true);
 	expect(links[2]?.panel).toBe(true);
 	expect(workspaceLinks(owner, url()).map((item) => item.path)).not.toContain(base + '/assistant');
+});
+
+it('uses the verified delegation decision even without an independent role view grant', () => {
+	const delegate = { ...owner, isOwner: false, permissions: ['workspace.members.manage'] };
+	expect(workspaceLinks(delegate, url()).map((item) => item.path)).toEqual([
+		base,
+		base + '?view=members',
+		base + '#workspace-roles'
+	]);
+	expect(
+		workspaceLinks({ ...delegate, canManageMembers: false }, url()).map((item) => item.path)
+	).toEqual([base]);
 });
 
 it('marks the server fallback when a policy read loses access', () => {

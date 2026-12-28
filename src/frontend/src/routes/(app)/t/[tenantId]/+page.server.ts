@@ -42,7 +42,7 @@ export const load: PageServerLoad = async ({
 	const api = createApiClient(fetch, url.origin);
 	const data = await readAccess();
 	const view = data.isOwner ? url.searchParams.get('view') : null;
-	const memberView = view === 'members';
+	const memberView = data.canManageMembers && url.searchParams.get('view') === 'members';
 	const empty: WorkspacePage = {
 		workspace: data,
 		roles: null,
@@ -84,7 +84,7 @@ export const load: PageServerLoad = async ({
 			error(502, m.workspace_unavailable());
 		return { ...empty, view: 'assistant', assistantPolicy: policy };
 	}
-	if (!data.isOwner && !data.permissions.includes('roles.view')) return empty;
+	if (!data.canManageMembers && !data.permissions.includes('roles.view')) return empty;
 	const pageNumber =
 		memberView || view === 'audit' ? Number(url.searchParams.get('page') ?? '1') : 1;
 	const pageSize = 10;
@@ -161,10 +161,10 @@ export const load: PageServerLoad = async ({
 					})
 					.catch(() => null)
 			: null,
-		memberView
+		memberView && data.isOwner
 			? api.GET('/api/v1/t/{tenantId}/ownership-transfers', { params: route }).catch(() => null)
 			: null,
-		memberView
+		memberView && data.isOwner
 			? api.GET('/api/v1/t/{tenantId}/invitations', { params: route }).catch(() => null)
 			: null
 	]);
@@ -180,6 +180,8 @@ export const load: PageServerLoad = async ({
 	if (
 		!result.response.ok ||
 		result.data?.membershipId !== data.membershipId ||
+		typeof result.data.revision !== 'string' ||
+		!result.data.revision ||
 		!Array.isArray(result.data.roles) ||
 		!Array.isArray(result.data.grantablePermissions)
 	)

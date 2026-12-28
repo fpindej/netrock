@@ -10,6 +10,7 @@ const access = {
 	tenantId: tenant,
 	name: 'Team',
 	membershipId: membership,
+	canManageMembers: true,
 	isOwner: true,
 	permissions: ['roles.view']
 };

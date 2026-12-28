@@ -8,6 +8,7 @@ const workspace = {
 	tenantId,
 	membershipId,
 	name: 'North',
+	canManageMembers: false,
 	isOwner: false,
 	permissions: ['assistant.use']
 };
@@ -25,7 +26,7 @@ it('returns current authority for a direct expanded chat URL', async () => {
 	expect(await load(event(Response.json(workspace)))).toEqual({ workspace });
 });
 
-it.each([{ membershipId: tenantId }, { permissions: [], isOwner: true }])(
+it.each([{ membershipId: tenantId }, { permissions: [], canManageMembers: true, isOwner: true }])(
 	'rejects stale chat admission after a membership change %o',
 	async (change) => {
 		await expect(load(event(Response.json({ ...workspace, ...change })))).rejects.toMatchObject({

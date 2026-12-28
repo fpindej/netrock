@@ -5,6 +5,7 @@ import * as m from '#lib/paraglide/messages';
 import {
 	loadRolePlacements,
 	submitRolePlacement,
+	type WorkspacePlacement,
 	type RolePlacementResult
 } from './role-placement';
 
@@ -69,7 +70,7 @@ export function getRoleDropFeedback(result: RolePlacementResult, role: string): 
  * drag runs at a time; the outcome of a load for a cancelled drag is dropped. Drag and drop is a
  * pointer-only shortcut: keyboard and touch users move a role with the Move dialog.
  */
-export function createRoleDrag(feedback: RoleDragFeedback) {
+export function createRoleDrag(feedback: RoleDragFeedback, workspace?: WorkspacePlacement) {
 	let state: RoleDragState = IDLE_ROLE_DRAG;
 	/** Bumped by every drag and cancel, so a slow load for an earlier drag is dropped. */
 	let token = 0;
@@ -113,7 +114,7 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 			const current = ++token;
 			set({ phase: 'loading', role });
 			feedback.announce(m.admin_roles_dragStarted({ role: role.name }));
-			const options = await loadRolePlacements(role.id);
+			const options = await loadRolePlacements(role.id, workspace);
 			if (current !== token) return true;
 			if (options === null) {
 				token++;
@@ -146,7 +147,7 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 			const role = state.role;
 			token++;
 			set({ phase: 'saving', role });
-			const result = await submitRolePlacement(role.id, option, feedback.cooldown);
+			const result = await submitRolePlacement(role.id, option, feedback.cooldown, workspace);
 			const outcome = getRoleDropFeedback(result, role.name);
 			if (outcome.toast?.kind === 'success') toast.success(outcome.toast.message);
 			if (outcome.toast?.kind === 'error') toast.error(outcome.toast.message);
@@ -377,7 +378,7 @@ export function createRoleDragPointer(options: RoleDragPointerOptions) {
  */
 export interface RoleLadderDrag {
 	/** Starts a drag from a role's handle; the ladder follows the pointer from there. */
-	begin(role: AdminRole, event: PointerEvent): void;
+	begin(role: DraggedRole, event: PointerEvent): void;
 	/** The id of the role being dragged or saved, if any. */
 	draggedRoleId?: string;
 	/** Whether the dragged role's move is saving (its card is then marked busy). */

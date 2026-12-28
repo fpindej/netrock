@@ -34,6 +34,7 @@ const workspace = {
 	name: 'North Studio',
 	membershipId: expectedMembershipId,
 	isOwner: false,
+	canManageMembers: false,
 	permissions: ['assistant.use', 'assistant.history', 'assistant.personal_keys']
 };
 const status: AssistantStatus = {

@@ -16,7 +16,13 @@
 	const assistant = useAssistant();
 	const roles = $derived(workspace.permissions.includes('roles.view'));
 	const Icon = $derived(
-		workspace.isOwner ? Users : roles ? ShieldCheck : assistant?.available ? Sparkles : KeyRound
+		workspace.canManageMembers
+			? Users
+			: roles
+				? ShieldCheck
+				: assistant?.available
+					? Sparkles
+					: KeyRound
 	);
 </script>
 
@@ -28,9 +34,11 @@
 			<Icon aria-hidden="true" class="size-6" />
 		</div>
 		<div class="min-w-0 space-y-2">
-			{#if workspace.isOwner}
+			{#if workspace.canManageMembers}
 				<h2 class="text-lg font-semibold">{m.workspace_team()}</h2>
-				<p class="text-sm text-muted-foreground">{m.workspace_team_hint()}</p>
+				<p class="text-sm text-muted-foreground">
+					{workspace.isOwner ? m.workspace_team_hint() : m.workspace_delegate_hint()}
+				</p>
 				<div class="flex flex-wrap gap-2 pt-2">
 					<Button
 						class="h-auto min-h-11 whitespace-normal"
@@ -43,7 +51,7 @@
 						variant="outline"
 						href="#workspace-roles"
 					>
-						{m.workspace_manage_roles()}
+						{workspace.isOwner ? m.workspace_manage_roles() : m.workspace_read_roles()}
 					</Button>
 				</div>
 			{:else if roles}
@@ -77,12 +85,14 @@
 			</summary>
 			<div class="space-y-4 pb-4">
 				<p class="text-muted-foreground">
-					{workspace.isOwner ? m.workspace_access_owner() : m.workspace_access_member()}
+					{workspace.isOwner
+						? m.workspace_access_owner()
+						: workspace.canManageMembers
+							? m.workspace_delegate_hint()
+							: m.workspace_access_member()}
 				</p>
 				{#if workspace.permissions.length}
 					<WorkspacePermissions permissions={workspace.permissions} />
-				{:else if workspace.isOwner}
-					<p>{m.workspace_access_none()}</p>
 				{/if}
 			</div>
 		</details>

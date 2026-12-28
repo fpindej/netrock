@@ -266,3 +266,59 @@ describe('getPlacementDialogUpdate', () => {
 		}
 	);
 });
+
+describe('workspace placement', () => {
+	const catalog = {
+		tenantId: 'workspace-a',
+		membershipId: 'admin-a',
+		revision: 'displayed',
+		signal: new AbortController().signal
+	};
+
+	it('keeps the membership and catalog from the displayed workspace for the entire move', async () => {
+		GET.mockResolvedValue({
+			response: new Response(),
+			data: { revision: catalog.revision, options: [JOIN_SUPPORT] }
+		});
+		PUT.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+		await expect(loadRolePlacements(ROLE_ID, catalog)).resolves.toEqual([JOIN_SUPPORT]);
+		const params = { path: { tenantId: catalog.tenantId, roleId: ROLE_ID } };
+		expect(GET).toHaveBeenCalledWith('/api/v1/t/{tenantId}/roles/{roleId}/placements', {
+			params,
+			signal: catalog.signal
+		});
+		await expect(submitRolePlacement(ROLE_ID, JOIN_SUPPORT, cooldown, catalog)).resolves.toEqual({
+			status: 'moved'
+		});
+		expect(PUT).toHaveBeenCalledWith('/api/v1/t/{tenantId}/roles/{roleId}/position', {
+			params,
+			signal: catalog.signal,
+			body: {
+				expectedMembershipId: catalog.membershipId,
+				expectedRevision: catalog.revision,
+				anchorRoleId: JOIN_SUPPORT.anchorRoleId,
+				placement: 'SameAs'
+			}
+		});
+		expect(refreshAll).toHaveBeenCalledOnce();
+	});
+
+	it('discards places from a changed catalog before the user can choose', async () => {
+		GET.mockResolvedValue({
+			response: new Response(),
+			data: { revision: 'changed', options: [JOIN_SUPPORT] }
+		});
+		await expect(loadRolePlacements(ROLE_ID, catalog)).resolves.toBeNull();
+		expect(refreshAll).toHaveBeenCalledOnce();
+		expect(PUT).not.toHaveBeenCalled();
+	});
+
+	it('closes on a stale workspace without fetching any platform roles', async () => {
+		PUT.mockResolvedValue(problem(409, 'workspace_role_changed'));
+		await expect(
+			submitRolePlacement(ROLE_ID, JOIN_SUPPORT, cooldown, catalog)
+		).resolves.toMatchObject({ status: 'gone' });
+		expect(refreshAll).toHaveBeenCalledOnce();
+		expect(GET).not.toHaveBeenCalled();
+	});
+});

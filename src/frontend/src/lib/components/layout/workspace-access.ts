@@ -20,6 +20,7 @@ export function watchWorkspace(workspace: WorkspaceAccess, invalidate: () => voi
 				data?.tenantId === workspace.tenantId &&
 				data.membershipId === workspace.membershipId &&
 				data.isOwner === workspace.isOwner &&
+				data.canManageMembers === workspace.canManageMembers &&
 				typeof data.name === 'string' &&
 				data.name.trim() &&
 				Array.isArray(data.permissions) &&

@@ -441,6 +441,7 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 		membershipId: memberId,
 		name: 'North Studio',
 		permissions: ['assistant.use'],
+		canManageMembers: false,
 		isOwner: false
 	};
 	const status = {
@@ -557,6 +558,7 @@ const second = '00000000-0000-0000-0000-00000000000b';
 const memberId = '00000000-0000-0000-0000-00000000000c';
 const roleId = '00000000-0000-0000-0000-00000000000d';
 const inventory = {
+	revision: 'r1',
 	canManage: true,
 	membershipId: memberId,
 	grantablePermissions: [
@@ -565,15 +567,24 @@ const inventory = {
 		'assistant.premium',
 		'assistant.restricted',
 		'assistant.use',
-		'roles.view'
+		'roles.view',
+		'workspace.members.manage'
 	],
 	roles: [
-		{ id: roleId, name: 'Support', rank: 0, permissions: ['roles.view'], holderCount: 0 },
+		{
+			id: roleId,
+			name: 'Support',
+			rank: 0,
+			permissions: ['roles.view'],
+			assignmentLock: null,
+			holderCount: 0
+		},
 		{
 			id: '00000000-0000-0000-0000-00000000000e',
 			name: 'Design',
 			rank: 0,
 			permissions: ['roles.view', 'assistant.use'],
+			assignmentLock: null,
 			holderCount: 3
 		}
 	]
@@ -629,8 +640,9 @@ it('keeps the picker and account actions on an outage, then stops checking on de
 		tenantId: first,
 		membershipId: memberId,
 		name: 'North Studio',
+		canManageMembers: true,
 		isOwner: true,
-		permissions: []
+		permissions: inventory.grantablePermissions
 	};
 	rememberWorkspaceSelection(user.id, workspace);
 	const request = vi
@@ -682,7 +694,8 @@ it.each([
 			name: 'North Studio',
 			membershipId: memberId,
 			isOwner,
-			permissions: isOwner ? [] : ['assistant.use']
+			canManageMembers: isOwner,
+			permissions: isOwner ? inventory.grantablePermissions : ['assistant.use']
 		};
 		const screen = await render(Workspace, {
 			user: account('operator'),
@@ -706,7 +719,7 @@ it.each([
 			.toBeVisible();
 		await expect
 			.element(
-				screen.getByText(isOwner ? m.workspace_access_none() : m.workspace_roles_assistant(), {
+				screen.getByText(isOwner ? m.workspace_roles_view() : m.workspace_roles_assistant(), {
 					exact: true
 				})
 			)
@@ -780,6 +793,7 @@ it.each([
 			tenantId: first,
 			name,
 			membershipId: memberId,
+			canManageMembers: false,
 			isOwner: false,
 			permissions: []
 		};
@@ -851,8 +865,9 @@ async function roleFixture(followWorkspace = false) {
 		tenantId: first,
 		name: 'North Studio',
 		membershipId: memberId,
+		canManageMembers: true,
 		isOwner: true,
-		permissions: []
+		permissions: inventory.grantablePermissions
 	};
 	const screen = await render(Workspace, {
 		user: account('member'),
@@ -862,6 +877,160 @@ async function roleFixture(followWorkspace = false) {
 	});
 	return { screen, workspace };
 }
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('moves a workspace role by keyboard at %i in %s', async (width, locale) => {
+	await page.viewport(width, 850);
+	overwriteGetLocale(() => locale);
+	const { screen } = await roleFixture();
+	const anchor = inventory.roles[1]!;
+	get.mockImplementation((path: string) =>
+		path.endsWith('/placements')
+			? Promise.resolve({
+					response: new Response(),
+					data: {
+						revision: inventory.revision,
+						options: [
+							{
+								anchorRoleId: anchor.id,
+								anchorRoleName: anchor.name,
+								placement: 'Above',
+								canPlace: true,
+								lockReason: null,
+								isCurrent: false,
+								respacedRoleCount: 0
+							}
+						]
+					}
+				})
+			: fixture(path)
+	);
+	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	const move = screen.getByRole('button', {
+		name: m.admin_roles_moveRoleNamed({ name: 'Support' })
+	});
+	(move.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
+	const dialog = page.getByRole('dialog');
+	const option = dialog.getByRole('radio');
+	await expect.element(option).toBeVisible();
+	(option.element() as HTMLElement).focus();
+	await userEvent.keyboard(' ');
+	const save = dialog.getByRole('button', { name: m.admin_roles_move(), exact: true });
+	await expect.element(save).toBeEnabled();
+	await settle();
+	expect(root.scrollWidth).toBe(width);
+	await capture('workspace-placement-' + width);
+	await save.click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/roles/{roleId}/position',
+		expect.objectContaining({
+			params: { path: { tenantId: first, roleId } },
+			body: {
+				expectedMembershipId: memberId,
+				expectedRevision: inventory.revision,
+				placement: 'Above',
+				anchorRoleId: anchor.id
+			}
+		})
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('explains delegated member and role limits at %i in %s', async (width, locale) => {
+	await page.viewport(width, 850);
+	root.dataset.palette = 'pine';
+	root.classList.toggle('dark', width === 320);
+	overwriteGetLocale(() => locale);
+	route.url = new URL('http://localhost/t/' + first + '?view=members');
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		membershipId: memberId,
+		name: 'North Studio',
+		canManageMembers: true,
+		isOwner: false,
+		permissions: ['workspace.members.manage']
+	};
+	const target = {
+		membershipId: second,
+		email: 'a***@e***.com',
+		isOwner: false,
+		isSuspended: false,
+		roleIds: [],
+		lockReason: null,
+		canGrantRoles: true,
+		canManage: true
+	};
+	const locked = {
+		...target,
+		membershipId: roleId,
+		email: 'b***@e***.com',
+		canManage: false,
+		canGrantRoles: false,
+		lockReason: 'Level' as const
+	};
+	const roles = {
+		...inventory,
+		canManage: false,
+		grantablePermissions: [],
+		roles: [inventory.roles[0]!, { ...inventory.roles[1]!, assignmentLock: 'Grants' as const }]
+	};
+	const members = {
+		tenantId: first,
+		membershipId: memberId,
+		pageNumber: 1,
+		pageSize: 10,
+		totalCount: 2,
+		items: [target, locked]
+	};
+	const screen = await render(Workspace, {
+		user: account('member'),
+		workspace,
+		roles,
+		members,
+		destinations: sameName
+	});
+	await expect.element(screen.getByText(m.error_workspaceLevelProtected())).toBeVisible();
+	expect(content().textContent).not.toContain(m.workspace_transfer_unavailable());
+	expect(content().textContent).not.toContain(m.workspace_invites_create());
+	await checkAccessibility();
+	await screen
+		.getByRole('button', { name: m.workspace_members_actions({ member: target.email }) })
+		.click();
+	await expect
+		.element(page.getByRole('menuitem', { name: m.workspace_members_suspend() }))
+		.toBeVisible();
+	expect(
+		page.getByRole('menuitem', { name: m.workspace_members_remove() }).elements()
+	).toHaveLength(0);
+	await userEvent.keyboard('{Escape}');
+	await screen.getByRole('button', { name: m.workspace_members_roles() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect.element(dialog.getByText(m.error_workspaceGrantsProtected())).toBeVisible();
+	await expect.element(dialog.getByRole('checkbox', { name: /Design/ })).toBeDisabled();
+	await dialog.getByRole('checkbox', { name: 'Support' }).click();
+	await settle();
+	expect(root.scrollWidth).toBe(width);
+	await capture('workspace-delegation-' + width);
+	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	await dialog.getByRole('button', { name: m.workspace_members_save() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/members/{membershipId}/roles',
+		expect.objectContaining({
+			body: {
+				expectedMembershipId: memberId,
+				expected: { roleIds: [], isSuspended: false, roleRevision: inventory.revision },
+				roleIds: [roleId]
+			}
+		})
+	);
+});
 
 it.each([
 	[320, 'cs'],
@@ -931,7 +1100,7 @@ it('workspace access keeps role edits bound to the reviewed snapshot', async () 
 	const { screen } = await roleFixture();
 	const group = screen.getByRole('group', { name: 'Support' });
 	const dialog = page.getByRole('dialog');
-	const expected = { name: 'Support', permissions: ['roles.view'] };
+	const expected = { revision: 'r1', rank: 0, name: 'Support', permissions: ['roles.view'] };
 	const params = { path: { tenantId: first, roleId } };
 	const expectedMembershipId = memberId;
 	post.mockResolvedValue({ response: new Response(null, { status: 201 }) });
@@ -1018,7 +1187,10 @@ it('workspace access drops a pending editor on ownership loss and ignores the la
 	await dialog.getByRole('textbox').fill('Other');
 	await dialog.getByRole('button', { name: m.workspace_roles_rename() }).click();
 	const signal = put.mock.calls[0]![1].signal;
-	await screen.rerender({ workspace: { ...workspace, isOwner: false }, roles: null });
+	await screen.rerender({
+		workspace: { ...workspace, canManageMembers: false, isOwner: false },
+		roles: null
+	});
 	await expect.element(dialog).not.toBeInTheDocument();
 	expect(signal.aborted).toBe(true);
 	deferred.resolve({ response: new Response(null, { status: 204 }) });
@@ -1093,6 +1265,7 @@ it('workspace access permits a local role reader to see grants without owner con
 		tenantId: first,
 		name: 'North Studio',
 		membershipId: memberId,
+		canManageMembers: false,
 		isOwner: false,
 		permissions: ['roles.view']
 	};
@@ -1169,8 +1342,9 @@ it.each([
 		tenantId: first,
 		name: 'North Studio',
 		membershipId: memberId,
+		canManageMembers: true,
 		isOwner: true,
-		permissions: []
+		permissions: inventory.grantablePermissions
 	};
 	const target = {
 		membershipId: '00000000-0000-0000-0000-000000000022',
@@ -1178,6 +1352,7 @@ it.each([
 		isOwner: false,
 		isSuspended: false,
 		roleIds: [roleId],
+		lockReason: null,
 		canGrantRoles: true,
 		canManage: true
 	};
@@ -1201,12 +1376,13 @@ it.each([
 				email: 'ada@example.com',
 				isOwner: true,
 				roleIds: [],
+				lockReason: null,
 				canGrantRoles: false,
 				canManage: false
 			},
 			target,
 			paused,
-			{ ...target, membershipId: second, email: null, canGrantRoles: false }
+			{ ...target, membershipId: second, email: null, lockReason: null, canGrantRoles: false }
 		]
 	};
 	const screen = await render(Workspace, {
@@ -1279,7 +1455,7 @@ it.each([
 	const params = { path: { tenantId: first, membershipId: target.membershipId } };
 	const body = {
 		expectedMembershipId: memberId,
-		expected: { roleIds: [roleId], isSuspended: false }
+		expected: { roleRevision: 'r1', roleIds: [roleId], isSuspended: false }
 	};
 	await group.getByRole('button', { name: m.workspace_members_roles() }).click();
 	await expect
@@ -1313,7 +1489,11 @@ it.each([
 		'/api/v1/t/{tenantId}/members/{membershipId}/suspension',
 		expect.objectContaining({
 			params: { path: { tenantId: first, membershipId: paused.membershipId } },
-			body: { ...body, expected: { roleIds: [], isSuspended: true }, suspended: false }
+			body: {
+				...body,
+				expected: { roleRevision: 'r1', roleIds: [], isSuspended: true },
+				suspended: false
+			}
 		})
 	);
 	await expect.element(dialog).not.toBeInTheDocument();
@@ -1626,13 +1806,20 @@ it.each([
 		route.url = new URL('http://localhost/t/' + first + '?view=members');
 		route.params = { tenantId: first };
 		const scope = { tenantId: first, membershipId: memberId };
-		const workspace = { ...scope, name: 'North Studio', isOwner: true, permissions: [] };
+		const workspace = {
+			...scope,
+			name: 'North Studio',
+			canManageMembers: true,
+			isOwner: true,
+			permissions: inventory.grantablePermissions
+		};
 		const target = {
 			membershipId: '00000000-0000-0000-0000-000000000022',
 			email: 'r***@e***.com',
 			isSuspended: false,
 			isOwner: false,
 			roleIds: [roleId],
+			lockReason: null,
 			canGrantRoles: true,
 			canManage: true
 		};
@@ -1679,7 +1866,7 @@ it.each([
 			'/api/v1/t/{tenantId}/invitations',
 			expect.objectContaining({
 				params,
-				body: { email: 'lee@example.com', expectedMembershipId, roleId }
+				body: { email: 'lee@example.com', expectedMembershipId, roleId, roleRevision: 'r1' }
 			})
 		);
 		await expect.element(input).toHaveValue('');
@@ -1810,8 +1997,9 @@ it.each([
 		tenantId: first,
 		name: 'North Studio',
 		membershipId: memberId,
+		canManageMembers: true,
 		isOwner: true,
-		permissions: []
+		permissions: inventory.grantablePermissions
 	};
 	const assistantPolicy = {
 		membershipId: memberId,
@@ -1889,6 +2077,7 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 			tenantId: first,
 			name: 'North Studio',
 			membershipId: memberId,
+			canManageMembers: false,
 			isOwner: false,
 			permissions: ['assistant.use', 'assistant.history']
 		};
@@ -2172,8 +2361,9 @@ it.each([
 		tenantId: first,
 		name: 'North Studio',
 		membershipId: memberId,
+		canManageMembers: true,
 		isOwner: true,
-		permissions: []
+		permissions: inventory.grantablePermissions
 	};
 	const event = {
 		action: 'workspace_member.suspended',
@@ -2248,7 +2438,7 @@ it.each([
 			screen.getByRole('button', { name: m.entity_id_copy({ label: m.audit_detail_targetId() }) })
 		)
 		.toBeVisible();
-	await screen.rerender({ workspace: { ...workspace, isOwner: false } });
+	await screen.rerender({ workspace: { ...workspace, canManageMembers: false, isOwner: false } });
 	expect(content().textContent).not.toContain(m.workspace_audit_workspace_member_suspended());
 });
 
@@ -2302,7 +2492,13 @@ it('switches the rail and palette from owner to limited membership on the same a
 	route.params = { tenantId: second };
 	route.url = new URL('http://localhost/t/' + second + '?view=members');
 	await screen.rerender({
-		workspace: { ...workspace, tenantId: second, membershipId: roleId, isOwner: false },
+		workspace: {
+			...workspace,
+			tenantId: second,
+			membershipId: roleId,
+			canManageMembers: false,
+			isOwner: false
+		},
 		roles: null
 	});
 	await expect.element(members).not.toBeInTheDocument();

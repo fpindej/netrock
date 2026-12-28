@@ -3,6 +3,7 @@
 	import { workspacePermissionLabel } from './permission-label';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
+	import { Permissions } from '#lib/utils';
 	import { Plus } from '@lucide/svelte';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
 	import { createCooldown } from '#lib/state';
@@ -23,6 +24,7 @@
 	let { workspace, inventory }: { workspace: WorkspaceAccess; inventory: WorkspaceRoles | null } =
 		$props();
 	let edit = $state<Edit | null>(null);
+	let revision = $state('');
 	let name = $state('');
 	let selected = $state<string[]>([]);
 	let pending = $state(false);
@@ -32,6 +34,7 @@
 	const cooldown = createCooldown();
 
 	function begin(event: MouseEvent, next: Edit) {
+		revision = inventory?.revision ?? '';
 		trigger = event.currentTarget as HTMLElement;
 		name = next.kind === 'create' ? '' : next.role.name;
 		selected = next.kind === 'create' ? [] : [...next.role.permissions];
@@ -51,7 +54,12 @@
 		const params = { path: { tenantId, roleId: change.role.id } };
 		const body = {
 			expectedMembershipId,
-			expected: { name: change.role.name, permissions: change.role.permissions }
+			expected: {
+				name: change.role.name,
+				permissions: change.role.permissions,
+				rank: change.role.rank,
+				revision
+			}
 		};
 		switch (change.kind) {
 			case 'rename':
@@ -131,60 +139,75 @@
 				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
 			</p>
 		{:else if inventory.roles.length}
-			<WorkspaceRoleLadder roles={inventory.roles}>
-				{#snippet actions(role)}
-					{#if workspace.isOwner}<div
-							role="group"
-							aria-label={role.name}
-							class="flex flex-wrap gap-1"
-						>
-							<Button
-								size="sm"
-								variant="outline"
-								onclick={(event) => begin(event, { kind: 'permissions', role })}
+			{#key workspace.tenantId + workspace.membershipId + inventory.revision + String(workspace.isOwner)}
+				<WorkspaceRoleLadder {workspace} {inventory}>
+					{#snippet actions(role, move, saving)}
+						{#if workspace.isOwner}<div
+								role="group"
+								aria-label={role.name}
+								class="flex flex-wrap gap-1"
 							>
-								{m.admin_roles_permissionsTitle()}
-							</Button>
-							<Button
-								size="sm"
-								variant="ghost"
-								onclick={(event) => begin(event, { kind: 'rename', role })}
-							>
-								{m.workspace_roles_rename()}
-							</Button>
-							{#if role.holderCount === 0}
+								<Button
+									size="sm"
+									variant="outline"
+									onclick={(event) => begin(event, { kind: 'permissions', role })}
+								>
+									{m.admin_roles_permissionsTitle()}
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={saving}
+									aria-label={m.admin_roles_moveRoleNamed({ name: role.name })}
+									onclick={() => move(role)}
+								>
+									{m.admin_roles_move()}
+								</Button>
 								<Button
 									size="sm"
 									variant="ghost"
-									class="text-destructive"
-									onclick={(event) => begin(event, { kind: 'delete', role })}
+									onclick={(event) => begin(event, { kind: 'rename', role })}
 								>
-									{m.common_delete()}
+									{m.workspace_roles_rename()}
 								</Button>
-							{:else}
-								<Button size="sm" variant="ghost" disabled aria-describedby={'assigned-' + role.id}>
-									{m.common_delete()}
-								</Button>
+								{#if role.holderCount === 0}
+									<Button
+										size="sm"
+										variant="ghost"
+										class="text-destructive"
+										onclick={(event) => begin(event, { kind: 'delete', role })}
+									>
+										{m.common_delete()}
+									</Button>
+								{:else}
+									<Button
+										size="sm"
+										variant="ghost"
+										disabled
+										aria-describedby={'assigned-' + role.id}
+									>
+										{m.common_delete()}
+									</Button>
+								{/if}
+							</div>
+							{#if role.holderCount > 0}
+								<p id={'assigned-' + role.id} class="text-xs text-muted-foreground">
+									{m.admin_roles_hasUsers()}
+								</p>
 							{/if}
-						</div>
-						{#if role.holderCount > 0}
-							<p id={'assigned-' + role.id} class="text-xs text-muted-foreground">
-								{m.admin_roles_hasUsers()}
-							</p>
+						{:else if role.permissions.length}
+							<details class="text-sm">
+								<summary
+									class="w-fit cursor-pointer rounded-sm py-3 font-medium text-primary focus-visible:ring-2 focus-visible:ring-ring"
+								>
+									{m.workspace_roles_inspect()}<span class="sr-only"> · {role.name}</span>
+								</summary>
+								<WorkspacePermissions permissions={role.permissions} />
+							</details>
 						{/if}
-					{:else if role.permissions.length}
-						<details class="text-sm">
-							<summary
-								class="w-fit cursor-pointer rounded-sm py-3 font-medium text-primary focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								{m.workspace_roles_inspect()}<span class="sr-only"> · {role.name}</span>
-							</summary>
-							<WorkspacePermissions permissions={role.permissions} />
-						</details>
-					{/if}
-					<EntityId compact label={m.entity_id_role()} value={role.id} context={role.name} />
-				{/snippet}
-			</WorkspaceRoleLadder>
+						<EntityId compact label={m.entity_id_role()} value={role.id} context={role.name} />
+					{/snippet}
+				</WorkspaceRoleLadder>{/key}
 		{:else}
 			<p class="text-sm text-muted-foreground">
 				{workspace.isOwner ? m.workspace_roles_empty() : m.workspace_roles_none()}
@@ -258,6 +281,12 @@
 						<legend class="mb-1 text-sm font-medium">{m.admin_roles_permissionsTitle()}</legend>
 						{#if inventory.grantablePermissions.some((code) => code.startsWith('assistant.') && code !== 'assistant.use')}
 							<p class="mb-2 text-sm text-muted-foreground">{m.workspace_roles_assistant_hint()}</p>
+						{/if}
+						{#if selected.includes(Permissions.WorkspaceMembers.Manage)}
+							<p class="mb-2 text-sm">{m.workspace_roles_delegationHint()}</p>
+							{#if edit.kind === 'create' || edit.role.rank === 0}
+								<p class="mb-2 text-sm font-medium">{m.workspace_roles_baseHint()}</p>
+							{/if}
 						{/if}
 						<PermissionGroupGrid
 							groups={groupWorkspacePermissions(inventory.grantablePermissions)}

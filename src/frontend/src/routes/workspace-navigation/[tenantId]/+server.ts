@@ -37,6 +37,7 @@ export const GET: RequestHandler = async ({ fetch, params, url, request }) => {
 					name: access.name,
 					membershipId: access.membershipId,
 					isOwner: access.isOwner,
+					canManageMembers: access.canManageMembers,
 					permissions: access.permissions
 				}
 			},

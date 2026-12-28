@@ -16,6 +16,7 @@ const result = z.strictObject({
 		membershipId: id,
 		name: z.string().refine((value) => !!value.trim()),
 		isOwner: z.boolean(),
+		canManageMembers: z.boolean(),
 		permissions: z.array(z.string())
 	})
 });

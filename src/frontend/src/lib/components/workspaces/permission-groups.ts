@@ -3,6 +3,7 @@ import * as m from '#lib/paraglide/messages';
 
 /** Headings for the workspace permission families this client knows, by key prefix. */
 const FAMILIES = new Map<string, () => string>([
+	['workspace', () => m.workspace_members()],
 	['roles', () => m.workspace_roles_group_roles()],
 	['assistant', () => m.workspace_roles_group_assistant()]
 ]);

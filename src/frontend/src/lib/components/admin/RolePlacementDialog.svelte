@@ -6,14 +6,15 @@
 	import { toast } from '#lib/components/ui/sonner';
 	import { CircleAlert, Loader2 } from '@lucide/svelte';
 	import { createCooldown, type Cooldown } from '#lib/state';
-	import type { AdminRole, RolePlacementOption } from '#lib/types';
+	import type { AdminRole, RolePlacementOption, WorkspaceRole } from '#lib/types';
 	import { getPlatformPlacements, type MovedRole } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import {
 		getPlacementDialogLayout,
 		getPlacementDialogUpdate,
 		loadRolePlacements,
-		submitRolePlacement
+		submitRolePlacement,
+		type WorkspacePlacement
 	} from './role-placement';
 	import RolePlacementPicker from './RolePlacementPicker.svelte';
 
@@ -22,7 +23,8 @@
 		/** The role to move; the dialog loads its places each time it opens. */
 		role: MovedRole | null;
 		/** The roles list, for the level names and the preview (display only). */
-		roles: AdminRole[];
+		catalog?: WorkspacePlacement;
+		roles: AdminRole[] | WorkspaceRole[];
 		/**
 		 * The rate-limit cooldown of moves; the roles page shares one with its drag and drop, so
 		 * a limit hit by either way of moving holds both.
@@ -30,7 +32,7 @@
 		cooldown?: Cooldown;
 	}
 
-	let { open = $bindable(), role, roles, cooldown = createCooldown() }: Props = $props();
+	let { open = $bindable(), role, roles, catalog, cooldown = createCooldown() }: Props = $props();
 
 	let options = $state<RolePlacementOption[] | null>(null);
 	let loadFailed = $state(false);
@@ -51,7 +53,14 @@
 
 	/** Shows freshly loaded places (`null` when they failed) and clears the choice. */
 	function showPlaces(loaded: RolePlacementOption[] | null) {
-		options = loaded && getPlatformPlacements(loaded, roles);
+		options =
+			loaded &&
+			(catalog
+				? loaded
+				: getPlatformPlacements(
+						loaded,
+						roles.filter((role): role is AdminRole => 'scope' in role)
+					));
 		loadFailed = loaded === null;
 		value = '';
 	}
@@ -61,7 +70,7 @@
 		options = null;
 		loadFailed = false;
 		value = '';
-		const loaded = await loadRolePlacements(roleId);
+		const loaded = await loadRolePlacements(roleId, catalog);
 		if (token === loadToken) showPlaces(loaded);
 	}
 
@@ -92,7 +101,7 @@
 		const submittedName = roleName;
 		isSaving = true;
 		errorMessage = undefined;
-		const result = await submitRolePlacement(roleId, chosen, cooldown);
+		const result = await submitRolePlacement(roleId, chosen, cooldown, catalog);
 		const stillShown = submitted === session && open;
 		if (submitted === session) isSaving = false;
 
@@ -126,7 +135,9 @@
 		<Dialog.Header>
 			<Dialog.Title>{m.admin_roles_moveTitle({ role: roleName })}</Dialog.Title>
 			<Dialog.Description class={layout.description}>
-				{m.admin_roles_moveDescription({ role: roleName })}
+				{catalog
+					? m.workspace_roles_moveDescription({ role: roleName })
+					: m.admin_roles_moveDescription({ role: roleName })}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form class={layout.form} onsubmit={handleSubmit}>
