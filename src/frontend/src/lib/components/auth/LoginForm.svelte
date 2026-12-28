@@ -10,7 +10,6 @@
 	import { Checkbox } from '#lib/components/ui/checkbox';
 	import { Label } from '#lib/components/ui/label';
 	import * as Form from '#lib/components/ui/form';
-	import { StatusIndicator } from '#lib/components/common';
 	import * as m from '#lib/paraglide/messages';
 	import { Loader2 } from '@lucide/svelte';
 	import { AuthShell, TwoFactorStep } from '#lib/components/auth';
@@ -32,15 +31,17 @@
 
 	let challengeToken = $state('');
 	let requiresTwoFactor = $state(false);
-	let loginSuccess = $state(false);
 
 	let isApiOnline = $derived(!healthState.checked || healthState.online);
 
 	const superform = superForm(defaults(zod(loginSchema)), {
 		SPA: true,
 		validators: zod(loginSchema),
-		async onUpdate({ form }) {
-			if (!form.valid || !isApiOnline || cooldown.active) return;
+		async onUpdate({ form, cancel }) {
+			if (!form.valid) return;
+			// The API owns this submission. Avoid a second form reset and page refresh.
+			cancel();
+			if (!isApiOnline || cooldown.active) return;
 
 			try {
 				const {
@@ -93,12 +94,7 @@
 	});
 
 	async function completeLogin() {
-		loginSuccess = true;
 		toast.success(m.auth_login_success());
-		const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		if (!prefersReducedMotion) {
-			await new Promise((r) => setTimeout(r, 400));
-		}
 		await refreshAll();
 		await goto(resolve(routes.dashboard));
 	}
@@ -109,16 +105,16 @@
 	}
 </script>
 
-<AuthShell
-	cardClass={cn(shake.active && 'animate-shake border-destructive')}
-	success={loginSuccess}
->
+<AuthShell cardClass={cn(shake.active && 'animate-shake border-destructive')}>
 	{#snippet extras()}
 		<div
-			class="group mt-3 flex cursor-default items-center gap-2 self-start rounded-lg px-2 py-1.5 text-xs text-muted-foreground/60 transition-all hover:bg-muted/50 hover:text-muted-foreground sm:absolute sm:start-[max(1rem,env(safe-area-inset-left,0px))] sm:bottom-[max(1rem,env(safe-area-inset-bottom,0px))] sm:mt-0"
+			class="group mt-3 flex cursor-default items-center gap-2 self-start rounded-lg px-2 py-1.5 text-xs text-muted-foreground/60 transition-colors hover:bg-muted/50 hover:text-muted-foreground sm:absolute sm:start-[max(1rem,env(safe-area-inset-left,0px))] sm:bottom-[max(1rem,env(safe-area-inset-bottom,0px))] sm:mt-0"
 			title={apiUrl}
 		>
-			<StatusIndicator status={isApiOnline ? 'online' : 'offline'} size="sm" />
+			<span
+				aria-hidden="true"
+				class={cn('size-1.5 rounded-full', isApiOnline ? 'bg-success' : 'bg-destructive')}
+			></span>
 			<span class="hidden group-hover:inline">{apiUrl ?? 'API'}</span>
 		</div>
 	{/snippet}
@@ -193,14 +189,17 @@
 
 				<Button
 					type="submit"
-					class="h-auto min-h-11 w-full whitespace-normal"
+					class="relative h-auto min-h-11 w-full px-10 whitespace-normal"
+					aria-busy={$submitting}
 					disabled={!isApiOnline || $submitting || cooldown.active}
 				>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else}
 						{#if $submitting}
-							<Loader2 class="me-2 h-4 w-4 motion-safe:animate-spin" />
+							<span aria-hidden="true" class="pending-indicator absolute start-4">
+								<Loader2 class="size-4 motion-safe:animate-spin" />
+							</span>
 						{/if}
 						{isApiOnline ? m.auth_login_submit() : m.auth_login_apiOffline()}
 					{/if}

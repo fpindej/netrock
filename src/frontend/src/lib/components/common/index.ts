@@ -8,7 +8,6 @@ export { default as LoadingSpinner } from './LoadingSpinner.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
 export { default as ReadOnlyNotice } from './ReadOnlyNotice.svelte';
 export { default as RestoredEditsNotice } from './RestoredEditsNotice.svelte';
-export { default as StatusIndicator } from './StatusIndicator.svelte';
 export { default as WorkspaceGrid } from './WorkspaceGrid.svelte';
 export {
 	default as PermissionGroupGrid,

@@ -83,7 +83,7 @@
 </script>
 
 {#if loadFailed || availableProviders.length > 0}
-	<Card.Root class="card-hover">
+	<Card.Root>
 		<Card.Header>
 			<Card.Title bind:ref={heading} tabindex={-1}>{m.settings_oauth_title()}</Card.Title>
 			<Card.Description>{m.settings_oauth_description()}</Card.Description>

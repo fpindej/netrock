@@ -1,73 +1,53 @@
-/* =============================================================================
-   ANIMATIONS
-   Keyframe definitions and animation utility classes.
-   ============================================================================= */
+/* Sampled from Anime.js 5 spring({ stiffness: 500, damping: 34 }).solve(t)
+   every 20ms through 320ms, ending at rest. Only small controls overshoot. */
+@theme {
+	--ease-control: linear(
+		0,
+		0.079,
+		0.251,
+		0.445,
+		0.622,
+		0.766,
+		0.872,
+		0.944,
+		0.989,
+		1.013,
+		1.023,
+		1.025,
+		1.023,
+		1.018,
+		1.013,
+		1.009,
+		1
+	);
+}
 
-/* -----------------------------------------------------------------------------
-   Shake Animation
-   Error feedback animation for form fields.
-   ----------------------------------------------------------------------------- */
 @keyframes shake {
-	0%,
-	100% {
-		transform: translateX(0);
+	25% {
+		translate: -4px;
 	}
-	20% {
-		transform: translateX(-10px);
-	}
-	40% {
-		transform: translateX(10px);
-	}
-	60% {
-		transform: translateX(-10px);
+	55% {
+		translate: 3px;
 	}
 	80% {
-		transform: translateX(10px);
+		translate: -1px;
 	}
 }
 
-.animate-shake {
-	animation: shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+@utility animate-shake {
+	animation: shake 240ms ease-out;
 }
 
-/* -----------------------------------------------------------------------------
-   Auth Transition Animations
-   Entrance (mount) and exit (login success) for auth pages.
-   ----------------------------------------------------------------------------- */
-@keyframes auth-enter {
+@keyframes rise {
 	from {
-		opacity: 0;
-		transform: translateY(8px) scale(0.97);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0) scale(1);
+		translate: 0 4px;
 	}
 }
 
-@keyframes auth-exit {
-	from {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-	}
-	to {
-		opacity: 0;
-		transform: translateY(-8px) scale(0.97);
-	}
+@utility animate-rise {
+	animation: rise 160ms ease-out;
 }
 
-.animate-auth-enter {
-	animation: auth-enter 400ms ease-out;
-}
-
-.animate-auth-exit {
-	animation: auth-exit 400ms ease-out forwards;
-}
-
-/* -----------------------------------------------------------------------------
-   Caret Blink Animation
-   Blinking cursor for OTP input slots (shadcn InputOTP).
-   ----------------------------------------------------------------------------- */
 @keyframes caret-blink {
 	0%,
 	70%,
@@ -80,7 +60,7 @@
 	}
 }
 
-.animate-caret-blink {
+@utility animate-caret-blink {
 	animation: caret-blink 1.2s ease-out infinite;
 }
 
@@ -93,40 +73,8 @@
 	}
 }
 
-.animate-navigation-progress {
+@utility animate-navigation-progress {
 	animation: navigation-progress 1.2s ease-in-out infinite;
-}
-
-/* -----------------------------------------------------------------------------
-   Status Ping Animation
-   Pulsing effects for online/offline and status indicators.
-   ----------------------------------------------------------------------------- */
-@keyframes status-ping {
-	0% {
-		transform: scale(1);
-		opacity: 0.8;
-	}
-	75%,
-	100% {
-		transform: scale(2);
-		opacity: 0;
-	}
-}
-
-/* -----------------------------------------------------------------------------
-   Reduced Motion
-   Respect user's motion preferences for accessibility.
-   ----------------------------------------------------------------------------- */
-@media (prefers-reduced-motion: reduce) {
-	.animate-shake,
-	.animate-auth-enter,
-	.animate-auth-exit,
-	.animate-caret-blink,
-	.animate-navigation-progress,
-	.status-indicator-ping,
-	.status-icon-ping {
-		animation: none;
-	}
 }
 
 /* Keep the layout and accessible status immediately. Only show visual feedback
@@ -142,4 +90,16 @@
 
 .pending-indicator {
 	animation: pending-indicator 0s 150ms backwards;
+}
+
+/* Fallback for generated primitives and portals. Use motion-safe: for new effects.
+   Keep this outside Tailwind layers so it overrides generated utilities.
+   The delayed pending indicator only changes visibility, with no motion. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		transition: none;
+		animation: none;
+	}
 }

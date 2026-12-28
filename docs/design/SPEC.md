@@ -127,11 +127,19 @@ Start with the existing component that owns the interaction. Keep permissions, d
 | Paired panels | WorkspaceGrid on Home and Settings | Use primary and secondary for the two tasks. Place supporting content below each. The 54rem breakpoint measures the canvas after the sidebar. Align panels only when they form one row of comparable content. |
 | Forms and validation | AuthShell, Form.Field and FieldError | Keep labels visible. Focus the first invalid input, expanding its section first. Keep passwords, codes and provider keys out of stored drafts. |
 | Results and details | UserTable, Pagination and ReadOnlyNotice | Use linked names, preserve masking on phone rows and explain unavailable actions next to their controls. Keep the current query when paging. |
-| Status | Badge and StatusIndicator | Include a text equivalent for each status. Distinguish an unavailable count from zero and an unknown outcome from success. |
+| Status | Badge and a labeled status dot | Include a text equivalent for each status. Distinguish an unavailable count from zero and an unknown outcome from success. |
 | Confirmation | Dialog and AlertDialog | Name the affected object. Give Cancel an explicit path back to the trigger. Keep a failed action available for retry. Clear sensitive input on dismissal. |
 | Loading, empty and failed | LoadingSpinner, Skeleton, EmptyState and ErrorState | Reserve the space a result needs. Show an empty state only after a successful read. Retry the affected resource and leave siblings available. |
 
 Use the palette variables in themes.css and the semantic utilities in tailwind.css. Cards use rounded-xl and shadow-card. The canvas uses 20px vertical gaps on small screens and 24px from the small breakpoint. Keep body copy at 14px, use tabular figures and let translated labels wrap. Use the focus-visible ring in base.css, allow 44px for touch targets and keep movement optional under reduced motion.
+
+### Motion
+
+Keep pages visible through sign-in and navigation. Never wait for animation before refreshing a session, changing focus or removing restricted content. Reserve motion for the control or panel that changed.
+
+- Buttons respond to a press by 1px. The mode selector and switch thumb share a 200ms spring sampled from Anime.js into CSS, with no runtime dependency.
+- Sidebars and dialogs settle in 150ms. A mobile drawer opens in 200ms. A newly opened desktop assistant and a pending turn rise 4px once. History and streaming text stay still.
+- Honor reduced motion in shared components and portals. Keep loading announcements immediate and reveal the visual progress indicator only after 150ms.
 
 <!-- {INIT_TEMPLATE} -->
 

@@ -21,9 +21,19 @@
 	<Card.Content class="@container space-y-5">
 		<fieldset class="min-w-0">
 			<legend class="mb-2 text-sm font-medium">{m.settings_appearance_mode()}</legend>
-			<div class="inline-flex w-full flex-wrap gap-1 rounded-lg bg-muted p-1 sm:w-auto">
+			<div
+				class="group/mode relative inline-grid w-full grid-cols-3 rounded-lg border-4 border-muted bg-muted sm:w-auto"
+			>
+				<span
+					aria-hidden="true"
+					class={[
+						'pointer-events-none absolute inset-y-0 start-0 w-1/3 rounded-md bg-card shadow-sm duration-0 motion-safe:transition-transform motion-safe:ease-control motion-safe:group-focus-within/mode:duration-200',
+						getTheme() === 'dark' && 'translate-x-full rtl:-translate-x-full',
+						getTheme() === 'system' && 'translate-x-[200%] rtl:-translate-x-[200%]'
+					]}
+				></span>
 				{#each modes as mode (mode.id)}
-					<label class="relative flex-1 cursor-pointer">
+					<label class="relative cursor-pointer">
 						<input
 							type="radio"
 							name="appearance-mode"
@@ -33,7 +43,7 @@
 							onchange={() => setTheme(mode.id)}
 						/>
 						<span
-							class="flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground peer-checked:bg-card peer-checked:text-primary peer-checked:shadow-sm peer-hover:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:flex-row sm:gap-2 sm:px-5 sm:text-sm"
+							class="flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground peer-checked:text-primary peer-hover:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:flex-row sm:gap-2 sm:px-5 sm:text-sm forced-colors:peer-checked:outline"
 						>
 							<mode.icon class="size-4" aria-hidden="true" />
 							{mode.label()}
