@@ -32,7 +32,7 @@ The brand and picker share one control in the [mobile drawer](assets/2026-12-28-
 
 ## Keeping a workspace selected
 
-An explicit workspace URL takes priority. A tab stores only a versioned account, workspace and membership identifier in session storage. The server verifies all three before the shell shows local links on account or platform pages. Sign-out, account changes, denied access and a replaced membership clear the selection. A failed check hides the tools and leaves global pages usable. The remembered selection never supplies a request scope or a chat session. The account landing page still contains invitations and ownership offers.
+An explicit workspace URL takes priority. A tab stores only a versioned account, workspace and membership identifier in session storage. On a fresh load, the server verifies all three before the shell shows local links on account or platform pages. During in-app navigation the shell stays mounted. It can keep showing the outgoing page's verified links during that check only for the same account and enrollment in the current directory. Sign-out, account changes, denied access and a replaced membership clear the selection. A failed check hides the tools and leaves global pages usable. The remembered selection never supplies a request scope or a chat session. The account landing page still contains invitations and ownership offers.
 
 ## Overview and roles
 

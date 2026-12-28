@@ -35,6 +35,63 @@ async function checkIntent(page: Page, link: Locator) {
 	}
 }
 
+// Hold the real authority request until the new page has painted. A settled-state
+// assertion alone misses an empty picker, a remounted shell and a fading heading.
+async function checkAccountTransition(page: Page, mobile: boolean) {
+	const workspace = page.url();
+	const toggle = page.getByRole('main').getByRole('button', { name: 'Toggle sidebar' });
+	const shell = await page.locator('[data-slot="sidebar-wrapper"]').elementHandle();
+	const header = page.locator(mobile ? 'main > header' : '[data-slot="sidebar-header"]');
+	await expect(header).toContainText('Orchard');
+	const pending = Promise.withResolvers<void>();
+	const pattern = '**/workspace-navigation/*';
+	await page.route(
+		pattern,
+		async (route) => {
+			await pending.promise;
+			await route.continue();
+		},
+		{ times: 1 }
+	);
+	const request = page.waitForRequest(pattern);
+	try {
+		if (mobile) await toggle.click();
+		await page.getByRole('link', { name: 'Profile', exact: true }).click();
+		await request;
+		if (mobile) await expect(page.getByRole('dialog')).toBeHidden();
+		await expect(page).toHaveURL(/\/profile$/);
+		await expect(page.locator('main h1')).toBeFocused();
+		await shell.evaluate(async (element, mobile) => {
+			for (let frame = 0; frame < 5; frame++) {
+				await new Promise(requestAnimationFrame);
+				const header = element.querySelector(
+					mobile ? 'main > header' : '[data-slot="sidebar-header"]'
+				);
+				if (!element.isConnected || !header?.textContent.includes('Orchard'))
+					throw new Error('Workspace header disappeared during revalidation');
+				if (!mobile && !element.querySelector('a[href$="?view=members"]'))
+					throw new Error('Workspace links disappeared during revalidation');
+				for (let node = element.querySelector('main h1'); node; node = node.parentElement) {
+					if (getComputedStyle(node).opacity !== '1')
+						throw new Error('Page faded during navigation');
+				}
+			}
+		}, mobile);
+	} finally {
+		pending.resolve();
+	}
+	const response = await (await request).response();
+	expect(response?.status()).toBe(200);
+	await expect(header).toContainText('Orchard');
+	await expect(page.locator('main h1')).toBeFocused();
+	if (mobile) await toggle.click();
+	await page.getByRole('link', { name: 'Overview', exact: true }).click();
+	await expect(page).toHaveURL(workspace);
+	await expect(header).toContainText('Orchard');
+	expect(await shell.evaluate((element) => element.isConnected)).toBe(true);
+	await shell.dispose();
+}
+
 async function readMembershipId(page: Page) {
 	const details = page.getByText('Technical details', { exact: true });
 	await details.click();
@@ -146,6 +203,12 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			// A tab remembers only its own enrollment while account pages stay global.
 			const other = await context.newPage();
 			await openPage(other, orchard);
+			await other.emulateMedia({ reducedMotion: 'no-preference' });
+			await checkAccountTransition(other, false);
+			await other.setViewportSize({ width: 320, height: 800 });
+			await expect(other.locator('[data-slot="sidebar-inner"]')).toHaveCount(0);
+			await checkAccountTransition(other, true);
+			await other.setViewportSize({ width: 1280, height: 720 });
 			const overview = other.getByRole('link', { name: 'Overview', exact: true });
 			await other.getByRole('link', { name: 'Profile', exact: true }).click();
 			await expect(other).toHaveURL(/\/profile$/);

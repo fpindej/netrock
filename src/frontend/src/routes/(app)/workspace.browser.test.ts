@@ -583,6 +583,45 @@ const sameName = [
 	{ tenantId: second, name: 'North Studio' }
 ];
 
+it.each(['same', 'account', 'membership', 'tenant', 'removed'])(
+	'keeps only matching links during a delayed account check (%s)',
+	async (change) => {
+		await page.viewport(1440, 900);
+		const { screen, workspace } = await roleFixture(true);
+		const user = account('member');
+		const pending = Promise.withResolvers<Response>();
+		const request = vi.fn(() => pending.promise);
+		vi.stubGlobal('fetch', request);
+		try {
+			if (change === 'account') user.id = roleId;
+			if (change === 'membership')
+				rememberWorkspaceSelection(user.id, { ...workspace, membershipId: roleId });
+			if (change === 'tenant')
+				rememberWorkspaceSelection(user.id, { tenantId: second, membershipId: roleId });
+			route.url = new URL('http://localhost/profile');
+			await screen.rerender({
+				user,
+				workspace: undefined,
+				roles: null,
+				destinations: change === 'removed' ? [] : sameName
+			});
+			const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
+			if (change === 'same') {
+				await expect.element(members).toBeVisible();
+				expect(request).toHaveBeenCalledOnce();
+			} else {
+				await expect.element(members).not.toBeInTheDocument();
+			}
+			pending.resolve(new Response(null, { status: 403 }));
+			await expect.poll(() => sessionStorage.getItem('workspace-navigation')).toBeNull();
+			await expect.element(members).not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', { name: /Account menu/ })).toBeVisible();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	}
+);
+
 it('keeps the picker and account actions on an outage, then stops checking on denial', async () => {
 	await page.viewport(1440, 900);
 	const user = account('operator');
@@ -797,10 +836,17 @@ it('opens the selected workspace with keyboard navigation', async () => {
 	expect(select).toHaveBeenCalledOnce();
 });
 
-async function roleFixture() {
+async function roleFixture(followWorkspace = false) {
 	root.dataset.palette = 'pine';
 	route.url = new URL('http://localhost/t/' + first);
-	route.params = { tenantId: first };
+	// The global Kit mock is plain JS. Track the fixture's reactive page data when leaving the route.
+	route.params = followWorkspace
+		? {
+				get tenantId() {
+					return route.data.workspace?.tenantId;
+				}
+			}
+		: { tenantId: first };
 	const workspace = {
 		tenantId: first,
 		name: 'North Studio',
