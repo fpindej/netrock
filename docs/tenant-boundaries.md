@@ -16,7 +16,7 @@ Use an immutable workspace ID in browser routes (`/t/{tenantId}/...`) and tenant
 
 ### One-workspace installations
 
-Fresh installations have one pending default workspace. In **Platform → Workspaces**, a platform operator nominates a verified first owner. The nominee signs in and accepts the offer. Use a separate ordinary account for the nominee. Seeding the operator alone never activates a workspace.
+Fresh installations have one pending default workspace. In **Platform → Workspace directory**, a platform operator nominates a verified first owner. The nominee signs in and accepts the offer. Use a separate ordinary account for the nominee. Seeding the operator alone never activates a workspace.
 
 Both modes use explicit `/api/v1/t/{tenantId}/…` routes and the same membership checks. Never infer scope from the number of accessible workspaces. Suspending one destination must not redirect a request into another.
 
@@ -86,7 +86,7 @@ The diagnostic query runs in a read-only transaction. It rechecks the operator, 
 
 Starting, exiting, revoking and reconciling an expired grant each commit with a permanent audit receipt. Exit remains available to the holder after loss of operator status. A different verified operator can revoke a grant following a recent sign-in. The runtime login may update only the three fields that close a grant. Row security prevents reopening or editing a closed grant. Expiration takes effect independently of cleanup and is recorded without an operator as actor, even if a subsequent operator action triggered reconciliation. Startup and the next grant request reconcile outstanding expiry receipts. The general activity feed omits support metadata.
 
-In **Platform → Workspaces**, choose **Diagnostics** beside a workspace and select a reason. **End access** closes the grant immediately. Closing the window leaves the grant open until its deadline. **Review support access** lists current grants and lets a peer revoke them.
+In **Platform → Workspace directory**, choose **Diagnostics** beside a workspace and select a reason. **End access** closes the grant immediately. Closing the window leaves the grant open until its deadline. **Review support access** lists current grants and lets a peer revoke them.
 
 | Operation | Route under `/api/v1` | Access |
 | --- | --- | --- |

@@ -6,7 +6,7 @@ Issue numbers in this document (such as #590) refer to the NETrock template's is
 
 ## Deployment status
 
-Every installation starts with a single pending workspace and a platform operator. Sign in as the operator and invite a separate ordinary account under **Users**. Have that person finish setting up their password. Open **Platform → Workspaces**, choose **Nominate owner**, find the verified account and send the offer. The recipient has 72 hours to open **Home → Review offer → Accept ownership**. The operator stays outside the workspace.
+Every installation starts with a single pending workspace and a platform operator. Sign in as the operator and invite a separate ordinary account under **Users**. Have that person finish setting up their password. Open **Platform → Workspace directory**, choose **Nominate owner**, find the verified account and send the offer. The recipient has 72 hours to open **Home → Review offer → Accept ownership**. The operator stays outside the workspace.
 
 The owner opens **Workspace** from the sidebar to manage members, roles, assistant policy and activity. A new ordinary account in one-workspace mode joins without permissions. In [multiple-workspace mode](enable-multiple-workspaces.md) the owner must invite the account. Switching changes the workspace ID in the URL. Tabs can work in different workspaces at the same time.
 
@@ -23,15 +23,23 @@ For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an
 | Set up a sign-in or lock an account across the installation | Users | A platform administrator with the required permission and rank |
 | Delegate global account or service administration | Platform roles, then Users | A platform administrator who can grant those permissions |
 | Admit someone to a particular workspace | Workspace → Members → Invite member | The owner sends an offer to a verified account. The recipient accepts on Home |
-| Define a local role or change its grants | Workspace → Overview → Workspace roles | The owner creates a permission bundle for this workspace |
+| Define a local role or change its grants | Workspace → Roles | The owner creates a permission bundle for this workspace |
 | Assign local roles, suspend or remove one membership | Workspace → Members | The owner. Other memberships and the account stay intact |
 | Hand over local administration | Members → Actions → Offer ownership | The current owner initiates the transfer. The recipient accepts on Home. The former owner stays a member |
 
 **Where did Admin and User go?** These are historical Identity definitions used by the [upgrade](workspace-cutover.md). New accounts start without platform roles. New workspaces start without custom roles. Ownership gives local administrative authority. Calling a role “Admin” grants only the permissions selected for that role. A member can see their local grants under **Your access** even without permission to list other roles.
 
-**Can a Superuser work inside a workspace?** Ask its owner for a member invitation, accept on Home, then use **Platform → Workspaces → Open workspace** or the sidebar. The server checks membership on entry. An accepted ownership transfer can make that member the local administrator. Initial nomination and owner recovery require a separate non-operator account. [Diagnostics](tenant-boundaries.md#operator-diagnostics) show status and counts for 15 minutes.
+**Can a Superuser work inside a workspace?** Ask its owner for a member invitation, accept on Home, then use **Platform → Workspace directory → Open workspace** or the sidebar. The server checks membership on entry. An accepted ownership transfer can make that member the local administrator. Initial nomination and owner recovery require a separate non-operator account. [Diagnostics](tenant-boundaries.md#operator-diagnostics) show status and counts for 15 minutes.
 
 **Example.** Eva owns North and holds a Support role in South. In North she can invite members. In South she has the permissions selected for Support. If South removes her, its open tab loses access on the next checked request. Her North membership and global sign-in remain. A new invitation to South creates a new membership.
+
+## Navigate a workspace
+
+Choose a workspace in the sidebar. On phones, open the navigation menu. The current workspace appears above the destinations you can use. With one membership, its name opens the workspace directly. With several, use the picker to switch. A platform operator with no membership can open **My workspaces → Check invitations** or **Workspace directory**. Accepting a member invitation gives the same picker and local tools as any other member with those grants.
+
+Use **Overview** to check your access, **Roles** to jump to the local role list, and **Members** for membership and ownership changes. **Assistant access** controls the workspace policy. **Assistant** opens chat when the service admits the current membership. **Activity** shows the local audit. Search with Ctrl+K or Cmd+K to reach the same destinations. Home, Profile, Settings and platform pages leave the workspace URL.
+
+A visible workspace rechecks its authority on focus, on return to the tab and every 30 seconds. A failed check or changed membership removes the old page while it reloads. Every protected request still requires independent API authorization. See [adding a workspace destination](../src/frontend/README.md#adding-a-workspace-destination).
 
 ## Direction
 

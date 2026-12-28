@@ -42,7 +42,7 @@ The first start creates one pending workspace without members. The platform oper
 
 1. Under **Users**, invite a separate account. This account invitation sets up a sign-in, not workspace ownership.
 2. Open MailPit, follow the invitation link and set the password. This verifies the email.
-3. In **Platform → Workspaces**, choose **Nominate owner** and select the verified account.
+3. In **Platform → Workspace directory**, choose **Nominate owner** and select the verified account.
 4. Sign in as that account and accept the offer on **Home**.
 
 The owner then manages members and local roles under **Workspace**. See [where to manage access](docs/multitenancy.md#where-to-manage-access).
@@ -50,7 +50,7 @@ The owner then manages members and local roles under **Workspace**. See [where t
 {INIT_IF_SINGLE}A new ordinary account joins the workspace without permissions. The owner assigns local roles under **Workspace → Members**.
 {INIT_IF_MULTIPLE}A new ordinary account joins no workspace. The owner admits each verified account with a workspace invitation under **Workspace → Members**, and the recipient accepts on **Home**. An account invitation under **Users** never grants a membership.
 {INIT_IF_MULTIPLE}
-{INIT_IF_MULTIPLE}To add a workspace, the operator chooses **Create workspace** in **Platform → Workspaces**, enters a name and nominates a verified account as its first owner. That account accepts on **Home**. Creating a workspace does not give the operator a membership.
+{INIT_IF_MULTIPLE}To add a workspace, the operator chooses **Create workspace** in **Platform → Workspace directory**, enters a name and nominates a verified account as its first owner. That account accepts on **Home**. Creating a workspace does not give the operator a membership.
 
 ### Optional assistant
 
