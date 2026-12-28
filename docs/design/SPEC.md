@@ -135,6 +135,10 @@ Use the palette variables in themes.css and the semantic utilities in tailwind.c
 
 ### Motion
 
+[Watch the motion guide](motion.html) by opening the file locally. Play at 1× first. Try the same interaction several times in a row. A person should be able to follow what moved without waiting to act again. Use slow playback to inspect the path and reversals. The guide illustrates the timings below with three seconds between actions for observation. That pause applies only to the guide.
+
+These timings are product choices. [IBM Carbon](https://www.carbondesignsystem.com/building-blocks/foundations/motion/overview) recommends restrained motion for repetitive tasks. [Material’s duration and easing guide](https://m1.material.io/motion/duration-easing.html) relates duration to travel and size, with shorter exits where appropriate. [Apple’s motion guidance](https://developer.apple.com/design/human-interface-guidelines/motion) favors precise feedback tied to the action. Follow [WCAG 2.2 SC 2.3.3](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html) by respecting the system preference for reduced motion.
+
 Use motion to show what changed, where a panel came from or which control is active. If the user already has that information, keep the surface still. Start with the shared components and [animation utilities](../../src/frontend/src/styles/animations.css).
 
 | Interaction | Behavior |
