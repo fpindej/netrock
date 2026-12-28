@@ -20,11 +20,40 @@
 	"workspace_audit_transfer_id": "ID převodu vlastnictví",
 
 	"workspace_roles": "Role pracovního prostoru",
-	"workspace_roles_description": "Členy a role spravují jen vlastníci. Samotný název role neuděluje žádná oprávnění.",
+	"workspace_roles_ladderLabel": "Role pracovního prostoru od nejvyšší úrovně",
+	"workspace_roles_sameLevel": "Stejná úroveň",
+	"workspace_roles_memberCount": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} člen",
+				"countPlural=few": "{count} členové",
+				"countPlural=many": "{count} člena",
+				"countPlural=other": "{count} členů"
+			}
+		}
+	],
+	"workspace_roles_permissionCount": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} oprávnění",
+				"countPlural=few": "{count} oprávnění",
+				"countPlural=many": "{count} oprávnění",
+				"countPlural=other": "{count} oprávnění"
+			}
+		}
+	],
+	"workspace_roles_group_roles": "Role",
+	"workspace_roles_group_assistant": "Asistent",
+	"workspace_roles_group_other": "Ostatní",
+	"workspace_roles_inspect": "Zobrazit oprávnění",
+	"workspace_roles_description": "Role udělují přístup v tomto pracovním prostoru. Vlastnictví se spravuje samostatně.",
 	"workspace_roles_none": "V tomto pracovním prostoru zatím nejsou žádné role.",
 	"workspace_roles_empty": "Vytvořte roli a přidělte členům stejnou sadu oprávnění.",
 	"workspace_roles_unavailable": "Role v tomto pracovním prostoru se nepodařilo načíst.",
-	"workspace_roles_members": "Počet členů · {count}",
 	"workspace_roles_view": "Zobrazit role",
 	"workspace_roles_assistant": "Používat asistenta",
 	"workspace_roles_history": "Ukládat soukromé konverzace",

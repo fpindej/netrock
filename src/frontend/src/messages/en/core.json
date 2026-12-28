@@ -20,11 +20,36 @@
 	"workspace_audit_transfer_id": "Ownership transfer ID",
 
 	"workspace_roles": "Workspace roles",
-	"workspace_roles_description": "Only owners manage members and roles. Role names alone grant no permissions.",
+	"workspace_roles_ladderLabel": "Workspace roles, highest level first",
+	"workspace_roles_sameLevel": "Same level",
+	"workspace_roles_memberCount": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} member",
+				"countPlural=other": "{count} members"
+			}
+		}
+	],
+	"workspace_roles_permissionCount": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} permission",
+				"countPlural=other": "{count} permissions"
+			}
+		}
+	],
+	"workspace_roles_group_roles": "Roles",
+	"workspace_roles_group_assistant": "Assistant",
+	"workspace_roles_group_other": "Other",
+	"workspace_roles_inspect": "View permissions",
+	"workspace_roles_description": "Roles grant access in this workspace. Ownership is managed separately.",
 	"workspace_roles_none": "This workspace has no roles yet.",
 	"workspace_roles_empty": "Create a role to give members a shared set of permissions.",
 	"workspace_roles_unavailable": "We couldn’t load the roles for this workspace.",
-	"workspace_roles_members": "Members · {count}",
 	"workspace_roles_view": "View roles",
 	"workspace_roles_assistant": "Use the assistant",
 	"workspace_roles_history": "Save private chats",

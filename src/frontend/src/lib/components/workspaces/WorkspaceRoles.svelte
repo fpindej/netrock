@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { EntityId } from '#lib/components/common';
+	import { EntityId, PermissionGroupGrid } from '#lib/components/common';
 	import { workspacePermissionLabel } from './permission-label';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -11,7 +11,9 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
-	import { Checkbox } from '#lib/components/ui/checkbox';
+	import WorkspaceRoleLadder from './WorkspaceRoleLadder.svelte';
+	import WorkspacePermissions from './WorkspacePermissions.svelte';
+	import { groupWorkspacePermissions } from './permission-groups';
 	import { toast } from '#lib/components/ui/sonner';
 	import type { WorkspaceAccess, WorkspaceRole, WorkspaceRoles } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
@@ -128,72 +130,65 @@
 				{m.workspace_roles_unavailable()}
 				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
 			</p>
-		{:else}
-			<ul class="divide-y">
-				{#each inventory.roles as role (role.id)}
-					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
-						<div class="min-w-0 space-y-1 text-sm">
-							<div class="flex flex-wrap items-center gap-x-3">
-								<h3 class="font-semibold wrap-anywhere"><bdi>{role.name}</bdi></h3>
-							</div>
-							<p class="wrap-anywhere text-muted-foreground">
-								{m.workspace_roles_members({ count: role.holderCount })} · {role.permissions
-									.map(workspacePermissionLabel)
-									.join(', ') || m.admin_roles_noPermissions()}
-							</p>
-							{#if workspace.isOwner && role.holderCount > 0}
-								<p id={'assigned-' + role.id} class="text-xs text-muted-foreground">
-									{m.admin_roles_hasUsers()}
-								</p>
-							{/if}
-							<EntityId compact label={m.entity_id_role()} value={role.id} context={role.name} />
-						</div>
-						{#if workspace.isOwner}<div
-								role="group"
-								aria-label={role.name}
-								class="flex flex-wrap gap-1"
+		{:else if inventory.roles.length}
+			<WorkspaceRoleLadder roles={inventory.roles}>
+				{#snippet actions(role)}
+					{#if workspace.isOwner}<div
+							role="group"
+							aria-label={role.name}
+							class="flex flex-wrap gap-1"
+						>
+							<Button
+								size="sm"
+								variant="outline"
+								onclick={(event) => begin(event, { kind: 'permissions', role })}
 							>
-								<Button
-									size="sm"
-									variant="outline"
-									onclick={(event) => begin(event, { kind: 'permissions', role })}
-								>
-									{m.admin_roles_permissionsTitle()}
-								</Button>
+								{m.admin_roles_permissionsTitle()}
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
+								onclick={(event) => begin(event, { kind: 'rename', role })}
+							>
+								{m.workspace_roles_rename()}
+							</Button>
+							{#if role.holderCount === 0}
 								<Button
 									size="sm"
 									variant="ghost"
-									onclick={(event) => begin(event, { kind: 'rename', role })}
+									class="text-destructive"
+									onclick={(event) => begin(event, { kind: 'delete', role })}
 								>
-									{m.workspace_roles_rename()}
+									{m.common_delete()}
 								</Button>
-								{#if role.holderCount === 0}
-									<Button
-										size="sm"
-										variant="ghost"
-										class="text-destructive"
-										onclick={(event) => begin(event, { kind: 'delete', role })}
-									>
-										{m.common_delete()}
-									</Button>
-								{:else}
-									<Button
-										size="sm"
-										variant="ghost"
-										disabled
-										aria-describedby={'assigned-' + role.id}
-									>
-										{m.common_delete()}
-									</Button>
-								{/if}
-							</div>{/if}
-					</li>
-				{:else}
-					<li class="text-sm text-muted-foreground">
-						{workspace.isOwner ? m.workspace_roles_empty() : m.workspace_roles_none()}
-					</li>
-				{/each}
-			</ul>
+							{:else}
+								<Button size="sm" variant="ghost" disabled aria-describedby={'assigned-' + role.id}>
+									{m.common_delete()}
+								</Button>
+							{/if}
+						</div>
+						{#if role.holderCount > 0}
+							<p id={'assigned-' + role.id} class="text-xs text-muted-foreground">
+								{m.admin_roles_hasUsers()}
+							</p>
+						{/if}
+					{:else if role.permissions.length}
+						<details class="text-sm">
+							<summary
+								class="w-fit cursor-pointer rounded-sm py-3 font-medium text-primary focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								{m.workspace_roles_inspect()}<span class="sr-only"> · {role.name}</span>
+							</summary>
+							<WorkspacePermissions permissions={role.permissions} />
+						</details>
+					{/if}
+					<EntityId compact label={m.entity_id_role()} value={role.id} context={role.name} />
+				{/snippet}
+			</WorkspaceRoleLadder>
+		{:else}
+			<p class="text-sm text-muted-foreground">
+				{workspace.isOwner ? m.workspace_roles_empty() : m.workspace_roles_none()}
+			</p>
 		{/if}
 	</Card.Content>
 </Card.Root>
@@ -205,6 +200,7 @@
 	}}
 >
 	<Dialog.Content
+		class={edit?.kind === 'permissions' || edit?.kind === 'create' ? 'sm:max-w-2xl' : undefined}
 		showCloseButton={!pending}
 		escapeKeydownBehavior={pending ? 'ignore' : 'close'}
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
@@ -263,18 +259,15 @@
 						{#if inventory.grantablePermissions.some((code) => code.startsWith('assistant.') && code !== 'assistant.use')}
 							<p class="mb-2 text-sm text-muted-foreground">{m.workspace_roles_assistant_hint()}</p>
 						{/if}
-						{#each inventory.grantablePermissions as code (code)}
-							<Label class="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
-								<Checkbox
-									checked={selected.includes(code)}
-									onCheckedChange={(checked) =>
-										(selected = checked
-											? [...selected, code]
-											: selected.filter((item) => item !== code))}
-								/>
-								{workspacePermissionLabel(code)}
-							</Label>
-						{/each}
+						<PermissionGroupGrid
+							groups={groupWorkspacePermissions(inventory.grantablePermissions)}
+							{selected}
+							disabled={pending}
+							grantable={null}
+							label={workspacePermissionLabel}
+							idPrefix="workspace-perm"
+							onchange={(values) => (selected = values)}
+						/>
 					</fieldset>
 				{/if}
 				<Dialog.Footer>
