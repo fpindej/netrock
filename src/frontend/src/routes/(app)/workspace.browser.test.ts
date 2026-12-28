@@ -717,6 +717,71 @@ it.each(['en', 'cs'] as const)(
 	}
 );
 
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)(
+	'combines brand and picker and filters a long list at %i in %s',
+	async (width, locale) => {
+		await page.viewport(width, 840);
+		overwriteGetLocale(() => locale);
+		root.classList.toggle('dark', width === 320);
+		root.dataset.palette = 'pine';
+		const name = m.app_name() + ' · Brno';
+		const destinations = [
+			{ tenantId: first, name },
+			...Array.from({ length: 9 }, (_, i) => ({
+				tenantId: '00000000-0000-0000-0000-00000000002' + i,
+				name: 'Very long workspace ' + 'x'.repeat(70) + i
+			}))
+		];
+		route.url = new URL('http://localhost/t/' + first);
+		route.params = { tenantId: first };
+		const workspace = {
+			tenantId: first,
+			name,
+			membershipId: memberId,
+			isOwner: false,
+			permissions: []
+		};
+		const screen = await render(Workspace, { user: account('member'), workspace, destinations });
+		const toggle = screen.getByRole('button', { name: m.shortcuts_toggleSidebar() });
+		if (width < 768) await toggle.click();
+		const picker = page.getByRole('button', { name: m.workspace_choose() + ' · ' + name });
+		await expect.element(picker).toBeVisible();
+		expect(picker.element().closest('[data-sidebar="header"]')).not.toBeNull();
+		expect(picker.element().textContent).toContain(m.app_name());
+		expect(picker.element().textContent).toContain('Brno');
+		expect((picker.element() as HTMLElement).querySelector('bdi')?.textContent).toBe('Brno');
+		await capture('workspace-header-' + width);
+		if (width >= 768) {
+			await toggle.click();
+			await settle();
+			await expect.element(picker).toBeVisible();
+			await capture('workspace-header-rail');
+		}
+		(picker.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		const filter = page.getByRole('searchbox', { name: m.workspace_filter() });
+		await expect.element(filter).toHaveFocus();
+		const dialog = filter.element().closest('[role=dialog]')!;
+		expect(dialog.querySelectorAll('a')).toHaveLength(10);
+		expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth + 1);
+		await filter.fill('bRnO');
+		expect(dialog.querySelectorAll('a')).toHaveLength(1);
+		const link = dialog.querySelector('a')!;
+		expect(link.textContent).toContain(name);
+		expect(link.getAttribute('aria-current')).toBe('page');
+		expect(link.getAttribute('data-sveltekit-preload-data')).toBe('false');
+		await capture('workspace-filter-' + width);
+		await userEvent.keyboard('{Tab}');
+		await expect.element(link).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+		if (width < 768) await expect.element(toggle).toHaveFocus();
+		else await expect.element(picker).toHaveFocus();
+	}
+);
+
 it('opens the selected workspace with keyboard navigation', async () => {
 	await page.viewport(1440, 900);
 	const screen = await render(Workspace, { user: account('operator'), destinations: sameName });

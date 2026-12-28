@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { workspaceLinks } from './workspace-nav';
-	import { WorkspacePicker } from '#lib/components/workspaces';
+	import { WorkspacePicker, WorkspaceChooser } from '#lib/components/workspaces';
 	import { useAssistant } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { Button } from '#lib/components/ui/button';
@@ -34,6 +34,7 @@
 		getAdminSections(user).some((section) => section.pages.includes('workspaces'))
 	);
 	const sidebar = Sidebar.useSidebar();
+	let choosing = $state(false);
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
 	type NavItem = { title: () => string; path: NavPath; icon: LucideIcon; exact?: boolean };
@@ -136,20 +137,13 @@
 		class="flex-row items-center gap-0.5 pt-[max(1rem,env(safe-area-inset-top,0px))] group-data-[collapsible=icon]:flex-col"
 	>
 		<Sidebar.Menu class="min-w-0 flex-1">
-			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg" class="hover:bg-transparent">
-					{#snippet child({ props })}
-						<a href={resolve(routes.dashboard)} {...props}>
-							<span
-								class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
-							>
-								<span aria-hidden="true">{m.app_name().charAt(0)}</span>
-							</span>
-							<span class="truncate font-semibold tracking-tight">{m.app_name()}</span>
-						</a>
-					{/snippet}
-				</Sidebar.MenuButton>
-			</Sidebar.MenuItem>
+			<WorkspacePicker
+				onsearch={() => openFromSidebar(() => (choosing = true))}
+				{destinations}
+				{directory}
+				{workspaceLabel}
+				selected={workspace?.tenantId}
+			/>
 		</Sidebar.Menu>
 		<Button
 			variant="ghost"
@@ -163,16 +157,10 @@
 		<Sidebar.Trigger class={headerButtonClass} />
 	</Sidebar.Header>
 	<Sidebar.Content>
-		{#if destinations === null || destinations.length || workspace || directory}
+		{#if links.length}
 			<Sidebar.Group>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu class="gap-0.5">
-						<WorkspacePicker
-							{destinations}
-							{directory}
-							{workspaceLabel}
-							selected={workspace?.tenantId}
-						/>
 						{#each links as item (item.path)}
 							<Sidebar.MenuItem>
 								{#if item.panel && assistant}
@@ -254,3 +242,6 @@
 		{/if}
 	</Sidebar.Footer>
 </Sidebar.Root>
+
+<!-- Outside the drawer so its focus trap has been removed when the filter receives focus. -->
+<WorkspaceChooser bind:open={choosing} {destinations} {directory} selected={workspace?.tenantId} />

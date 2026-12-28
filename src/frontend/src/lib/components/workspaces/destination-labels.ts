@@ -13,3 +13,17 @@ export function destinationLabels(destinations: readonly WorkspaceDestination[])
 	}
 	return labels;
 }
+
+/** Only drop the exact app prefix when the remaining name identifies one workspace. */
+export function headerName(name: string, brand: string, choices: readonly WorkspaceDestination[]) {
+	const prefix = brand + ' · ';
+	if (!name.startsWith(prefix)) return name;
+	const short = name.slice(prefix.length).trim();
+	if (!short) return name;
+	const key = short.normalize().toLowerCase();
+	const matches = choices.filter((item) => {
+		const value = item.name.startsWith(prefix) ? item.name.slice(prefix.length).trim() : item.name;
+		return value.normalize().toLowerCase() === key;
+	});
+	return matches.length === 1 && matches[0]?.name === name ? short : name;
+}

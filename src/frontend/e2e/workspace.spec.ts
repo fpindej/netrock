@@ -88,6 +88,8 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await checkAccessibility(recipient, 'owner overview');
 			const membershipId = await readMembershipId(recipient);
 			await recipient.setViewportSize({ width: 375, height: 812 });
+			// Wait for the responsive controller to mount the drawer before clicking its trigger.
+			await expect(recipient.locator('[data-slot="sidebar-inner"]')).toHaveCount(0);
 			for (let visit = 0; visit < 2; visit++) {
 				await recipient.getByRole('button', { name: 'Toggle sidebar' }).click();
 				const drawer = recipient.getByRole('dialog');

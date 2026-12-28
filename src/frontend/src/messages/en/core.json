@@ -185,6 +185,7 @@
 	"workspace_membership_required": "Membership required",
 	"workspace_title": "Workspaces",
 	"workspace_singular": "Workspace",
+	"workspace_filter": "Filter workspaces",
 	"workspace_choose": "Choose a workspace",
 	"workspace_technical_details": "Technical details",
 	"workspace_membership_id": "Your membership ID",

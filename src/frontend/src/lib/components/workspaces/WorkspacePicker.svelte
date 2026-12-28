@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { destinationLabels } from './destination-labels';
+	import { destinationLabels, headerName } from './destination-labels';
 	import { adminRoutes, routes } from '#lib/config';
 	import { resolve } from '$app/paths';
 	import { refreshAll } from '$app/navigation';
-	import { Building2, Check, ChevronsUpDown, RefreshCw } from '@lucide/svelte';
+	import { ChevronDown, RefreshCw } from '@lucide/svelte';
+	import WorkspaceChoice from './WorkspaceChoice.svelte';
+
 	import * as Menu from '#lib/components/ui/dropdown-menu';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import * as m from '#lib/paraglide/messages';
@@ -14,45 +16,124 @@
 		selected?: string;
 		workspaceLabel?: string;
 		directory: boolean;
+		onsearch: () => void;
 	}
-	let { destinations, selected, workspaceLabel, directory }: Props = $props();
+	let { destinations, selected, workspaceLabel, directory, onsearch }: Props = $props();
 	const labels = $derived(destinationLabels(destinations ?? []));
 	let current = $derived(destinations?.find((w) => w.tenantId === selected));
-	const row =
-		'h-10 rounded-lg [&>svg]:text-muted-foreground data-[active=true]:font-semibold data-[active=true]:[&>svg]:text-primary';
+	const button = 'gap-1.5 rounded-lg px-1.5';
+	const label = $derived(
+		workspaceLabel
+			? m.workspace_choose() + ' · ' + workspaceLabel
+			: directory
+				? m.workspace_my()
+				: m.workspace_title()
+	);
+	const title = $derived(
+		current && workspaceLabel
+			? headerName(current.name, m.app_name(), destinations ?? [])
+			: (workspaceLabel ?? (directory ? m.workspace_my() : m.workspace_title()))
+	);
+	const reference = $derived.by(() => {
+		if (!current) return;
+		const suffix = labels.get(current.tenantId);
+		if (!suffix) return;
+		for (const length of [4, 6, 8]) {
+			const short = suffix.slice(-length);
+			if (destinations?.filter((d) => d.tenantId.endsWith(short)).length === 1) return short;
+		}
+		return suffix;
+	});
 </script>
+
+{#snippet brand(accessibleName: string, subtitle?: string, dropdown = false, retry = false)}
+	<span class="sr-only">{accessibleName}</span>
+	<span
+		class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary font-semibold text-sidebar-primary-foreground"
+		aria-hidden="true"
+	>
+		{m.app_name().charAt(0)}
+	</span>
+	<span aria-hidden="true" class="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+		<span
+			class={subtitle
+				? 'block truncate text-xs leading-4 text-muted-foreground'
+				: 'block truncate font-semibold tracking-tight'}
+		>
+			{m.app_name()}
+		</span>
+		{#if subtitle}
+			<span class="flex min-w-0 items-baseline gap-1 leading-5 font-semibold">
+				<bdi class="truncate">{subtitle}</bdi>
+				{#if reference}
+					<span
+						class="max-w-12 shrink-0 truncate font-mono text-xs font-normal text-muted-foreground"
+					>
+						{reference}
+					</span>
+				{/if}
+			</span>
+		{/if}
+	</span>
+	{#if dropdown}<ChevronDown
+			aria-hidden="true"
+			class="text-muted-foreground group-data-[collapsible=icon]:hidden"
+		/>
+	{:else if retry}<RefreshCw
+			aria-hidden="true"
+			class="text-muted-foreground group-data-[collapsible=icon]:hidden"
+		/>{/if}
+{/snippet}
 
 <Sidebar.MenuItem>
 	{#if destinations === null}
 		<Sidebar.MenuButton
-			class={row}
+			size="lg"
+			class={button}
 			tooltipContent={m.workspace_failed()}
-			aria-label={m.workspace_failed() + ' ' + m.workspace_reload()}
 			onclick={() => refreshAll()}
 		>
-			<RefreshCw aria-hidden="true" /><span>{m.workspace_reload()}</span>
+			{@render brand(
+				m.workspace_failed() + ' ' + m.workspace_reload(),
+				m.workspace_reload(),
+				false,
+				true
+			)}
 		</Sidebar.MenuButton>
-	{:else if selected && current && !directory && destinations.length === 1}
-		<div
-			class="flex h-10 items-center gap-2 px-2 text-sm font-semibold group-data-[collapsible=icon]:justify-center"
-			title={workspaceLabel}
-		>
-			<Building2 class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-			<span class="truncate group-data-[collapsible=icon]:sr-only">{workspaceLabel}</span>
-		</div>
-	{:else if !selected && destinations.length === 1}
+	{:else if !directory && !destinations.length && !selected}
+		<Sidebar.MenuButton size="lg" class={button} tooltipContent={m.app_name()}>
+			{#snippet child({ props })}
+				<a {...props} href={resolve(routes.dashboard)}>
+					{@render brand(m.app_name())}
+				</a>
+			{/snippet}
+		</Sidebar.MenuButton>
+	{:else if destinations.length === 1 && (!selected || (current && !directory))}
 		{@const only = destinations[0]!}
-		<Sidebar.MenuButton class={row} tooltipContent={only.name}>
+		{@const name = workspaceLabel ?? only.name}
+		<Sidebar.MenuButton size="lg" class={button} tooltipContent={name}>
 			{#snippet child({ props })}
 				<a
 					{...props}
 					href={resolve(`t/${only.tenantId}`)}
+					title={name}
 					data-sveltekit-reload
 					data-sveltekit-preload-data="false"
 				>
-					<Building2 aria-hidden="true" /><span>{only.name}</span>
+					{@render brand(name, headerName(only.name, m.app_name(), destinations))}
 				</a>
 			{/snippet}
+		</Sidebar.MenuButton>
+	{:else if destinations.length > 8}
+		<Sidebar.MenuButton
+			size="lg"
+			class={button}
+			tooltipContent={label}
+			title={label}
+			aria-haspopup="dialog"
+			onclick={onsearch}
+		>
+			{@render brand(label, title, true)}
 		</Sidebar.MenuButton>
 	{:else}
 		<Menu.Root>
@@ -60,28 +141,12 @@
 				{#snippet child({ props })}
 					<Sidebar.MenuButton
 						{...props}
-						class={row}
-						tooltipContent={workspaceLabel ?? m.workspace_choose()}
-						aria-label={workspaceLabel
-							? m.workspace_choose() + ' · ' + workspaceLabel
-							: directory
-								? m.workspace_my()
-								: m.workspace_title()}
+						size="lg"
+						class={button}
+						tooltipContent={label}
+						title={label}
 					>
-						<Building2 aria-hidden="true" />
-						<span class="min-w-0 flex-1 truncate">
-							{current?.name ??
-								workspaceLabel ??
-								(directory ? m.workspace_my() : m.workspace_title())}
-						</span>
-						{#if current && labels.get(current.tenantId)}
-							<span
-								class="max-w-20 truncate font-mono text-xs font-normal group-data-[collapsible=icon]:hidden"
-							>
-								{labels.get(current.tenantId)}
-							</span>
-						{/if}
-						<ChevronsUpDown aria-hidden="true" class="group-data-[collapsible=icon]:hidden" />
+						{@render brand(label, title, true)}
 					</Sidebar.MenuButton>
 				{/snippet}
 			</Menu.Trigger>
@@ -98,15 +163,11 @@
 								data-sveltekit-preload-data="false"
 								aria-current={active ? 'page' : undefined}
 							>
-								<span class="min-w-0 flex-1 wrap-anywhere">
-									<bdi>{destination.name}</bdi>
-									{#if labels.get(destination.tenantId)}
-										<span class="block font-mono text-xs text-muted-foreground">
-											{labels.get(destination.tenantId)}
-										</span>
-									{/if}
-								</span>
-								{#if active}<Check aria-hidden="true" />{/if}
+								<WorkspaceChoice
+									{destination}
+									reference={labels.get(destination.tenantId)}
+									{active}
+								/>
 							</a>
 						{/snippet}
 					</Menu.Item>
