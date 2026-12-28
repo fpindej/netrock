@@ -57,7 +57,10 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 		const owner = await new Accounts(request).create();
 		await signIn(operator, environment.superuser);
 		await openPage(operator, '/admin/workspaces');
-		await expect(operator.getByText('Awaiting owner', { exact: true })).toBeVisible();
+		const firstWorkspace = operator.getByRole('listitem').filter({
+			has: operator.getByRole('heading', { name: 'Workspace', exact: true })
+		});
+		await expect(firstWorkspace.getByText('Awaiting owner', { exact: true })).toBeVisible();
 		await checkAccessibility(operator, 'workspace directory');
 		await operator.getByRole('button', { name: 'Nominate owner' }).click();
 		const dialog = operator.getByRole('dialog');
