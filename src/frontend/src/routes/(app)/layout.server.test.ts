@@ -93,6 +93,26 @@ describe('(app) layout server load', () => {
 		}
 	);
 
+	it('checks selectors without tracking the account URL as a layout dependency', async () => {
+		const tenantId = '00000000-0000-0000-0000-00000000000a';
+		const fetch = vi.fn(async () =>
+			Response.json([{ tenantId, name: 'Studio', isSingleWorkspace: true }])
+		);
+		const url = new URL('http://localhost/dashboard?tenantId=other');
+		const untrack = vi.fn(<T>(fn: () => T) => fn());
+		const result = await load(
+			createMockLoadEvent({
+				url,
+				fetch,
+				untrack,
+				parent: async () => ({ user: MOCK_USER })
+			}) as LoadEvent
+		);
+		expect(untrack).toHaveBeenCalledOnce();
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(result?.singleWorkspace).toBeUndefined();
+	});
+
 	it('keeps the picker account-scoped and suppresses global assistant requests in a workspace', async () => {
 		const tenantId = '00000000-0000-0000-0000-00000000000a';
 		const entries = [{ tenantId, name: 'Studio' }];

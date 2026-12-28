@@ -15,6 +15,7 @@ export const load: LayoutServerLoad = async ({
 	url,
 	params,
 	request,
+	untrack,
 	setHeaders
 }) => {
 	const { user, backendError, hadSession } = await parent();
@@ -58,7 +59,8 @@ export const load: LayoutServerLoad = async ({
 			? await readWorkspaceAccess({
 					fetch,
 					params: { tenantId: only.tenantId },
-					url,
+					// Check conflicting selectors without subscribing the shell to every list filter.
+					url: untrack(() => new URL(url.href)),
 					request
 				}).catch(() => undefined)
 			: undefined;

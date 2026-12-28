@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
 	import { Button } from '#lib/components/ui/button';
@@ -101,7 +102,14 @@
 		{#if action}
 			{@render action()}
 		{:else}
-			<Button href={resolve(routes.dashboard)} class="min-h-11 w-full sm:w-auto">
+			<Button
+				href={resolve(
+					page.params.tenantId && page.data.destinations?.[0]?.isSingleWorkspace
+						? `${routes.dashboard}?account`
+						: routes.dashboard
+				)}
+				class="min-h-11 w-full sm:w-auto"
+			>
 				<Home aria-hidden="true" />
 				{m.error_goHome()}
 			</Button>

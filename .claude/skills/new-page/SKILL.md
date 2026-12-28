@@ -32,4 +32,4 @@ Route groups: `(app)` is authenticated (the default), `(public)` is unauthentica
 
 ## Every `(app)` page
 
-Breadcrumbs render only on detail pages. If the new page is a section that will have detail pages below it, add its segment to `sections` in `src/frontend/src/lib/components/layout/ContentHeader.svelte` (nothing type-checks it); a detail page sets its own label with `setDynamicLabel`. A plain section page needs no entry.
+Breadcrumbs render only on detail pages. Register the parent section in `sections` in `src/frontend/src/lib/components/layout/ContentHeader.svelte`. Derive the detail label there from the same `page.data` as the heading so it renders on the server. Cover the label in `content-header.test.ts`.

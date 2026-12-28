@@ -14,6 +14,7 @@ test('the seeded superuser signs in and lands on the dashboard', async ({ page }
 	expect(accessToken === '' && refreshToken === '').toBe(true);
 
 	await expectSignedIn(page);
+	await expect(page).toHaveURL(/\/dashboard$/);
 	await checkAccessibility(page, 'dashboard');
 
 	const cookies = await page.context().cookies();
