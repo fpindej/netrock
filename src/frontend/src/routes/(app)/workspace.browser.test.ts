@@ -2166,3 +2166,20 @@ it('does not tell an operator there are no memberships during a failed recheck',
 		.toBeVisible();
 	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
 });
+
+it('keeps a confirmed empty directory distinct from a failed lookup on a missing workspace', async () => {
+	await page.viewport(1440, 900);
+	route.url = new URL('http://localhost/t/' + first);
+	route.params = { tenantId: first };
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	const screen = await render(Workspace, { user, destinations: [] });
+	const retry = screen.getByRole('button', {
+		name: m.workspace_failed() + ' ' + m.workspace_reload()
+	});
+	await expect.element(retry).not.toBeInTheDocument();
+	await expect.element(screen.getByRole('button', { name: m.workspace_my() })).toBeVisible();
+	await screen.rerender({ destinations: sameName.slice(0, 1) });
+	await expect.element(retry).toBeVisible();
+	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
+});

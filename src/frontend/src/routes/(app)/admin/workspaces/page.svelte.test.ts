@@ -19,11 +19,15 @@ const entry = (id: string, status: WorkspaceEntry['status'], offer = false): Wor
 	offerExpiresAt: offer ? '2026-04-15T20:00:00Z' : null
 });
 
-function renderDirectory(items: WorkspaceEntry[], permissions: string[] = []) {
+function renderDirectory(
+	items: WorkspaceEntry[],
+	permissions: string[] = [],
+	destinations: [] | null = []
+) {
 	const data = {
 		user: { ...MOCK_USER, roles: [...MOCK_USER.roles], permissions },
 		catalog: { multiple: true, totalCount: items.length, items },
-		destinations: [],
+		destinations,
 		pageNumber: 1,
 		pageSize: 10
 	};
@@ -95,6 +99,14 @@ describe('admin workspace directory ownership guidance', () => {
 			);
 		}
 	);
+
+	it('requires a successful directory lookup before hinting that a membership is missing', () => {
+		const items = [entry('0195f0a0-0000-7000-8000-000000000001', 'Active')];
+		expect(textOf(renderDirectory(items))).toContain(m.workspace_membership_required());
+		expect(textOf(renderDirectory(items, [], null))).not.toContain(
+			m.workspace_membership_required()
+		);
+	});
 
 	it('keeps the disclosure summary at least 44px tall', () => {
 		const body = renderDirectory([]);

@@ -46,10 +46,10 @@
 	);
 	let destinations = $derived.by(() => {
 		if (unavailable) return null;
-		if (!page.params.tenantId || workspace) return data.destinations;
+		if (!page.params.tenantId || workspace || !data.destinations?.length) return data.destinations;
 		// An unavailable workspace is not evidence that the account has no memberships.
-		const others = data.destinations?.filter((entry) => entry.tenantId !== page.params.tenantId);
-		return others?.length ? others : null;
+		const others = data.destinations.filter((entry) => entry.tenantId !== page.params.tenantId);
+		return others.length ? others : null;
 	});
 
 	// Tear down the old controls and dialogs before asking Kit for a fresh server snapshot.
