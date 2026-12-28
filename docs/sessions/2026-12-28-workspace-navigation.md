@@ -26,6 +26,16 @@ Synthetic fixtures show [the owner view](assets/2026-12-28-workspace-navigation/
 
 The directory explains [who can transfer ownership](assets/2026-12-28-workspace-navigation/workspace-ownership-1440.png) in one disclosure, also [in Czech on mobile](assets/2026-12-28-workspace-navigation/workspace-ownership-320.png). It never derives eligibility from the lifecycle badge. At 375 px the Roles link closes the drawer and focuses the card, including a second visit to the same fragment.
 
+## Keeping a workspace selected
+
+An explicit workspace URL takes priority. A tab stores only a versioned account, workspace and membership identifier in session storage. The server verifies all three before the shell shows local links on account or platform pages. Sign-out, account changes, denied access and a replaced membership clear the selection. A failed check hides the tools and leaves global pages usable. The remembered selection never supplies a request scope or a chat session. The account landing page still contains invitations and ownership offers.
+
+## Overview and roles
+
+The [owner overview](assets/2026-12-28-workspace-navigation/workspace-overview-1440.png) leads to team management. Identifiers remain available under Technical details. [Role readers](assets/2026-12-28-workspace-navigation/workspace-role-reader.png) can inspect each role without editing it. The [mobile permission grid](assets/2026-12-28-workspace-navigation/workspace-permission-editor-320.png) lists only the local grant catalog. Roles with equal rank share one level.
+
+The [member list](assets/2026-12-28-workspace-navigation/workspace-members-1440.png) separates status, role labels and identity checks. Ownership changes still require explicit acceptance.
+
 ## Follow-Up Items
 
 - [ ] Check native screen reader announcements and real touch devices before release.
