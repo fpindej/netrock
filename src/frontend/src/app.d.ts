@@ -10,6 +10,7 @@ declare global {
 
 		interface PageData {
 			workspace?: WorkspaceAccess;
+			view?: string;
 		}
 
 		interface PageState {

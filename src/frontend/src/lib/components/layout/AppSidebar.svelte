@@ -29,7 +29,7 @@
 	let { user, destinations = [], workspace, workspaceLabel }: Props = $props();
 
 	const assistant = useAssistant();
-	let links = $derived(workspaceLinks(workspace, page.url, assistant));
+	let links = $derived(workspaceLinks(workspace, page.url, assistant, page.data.view));
 	let directory = $derived(
 		getAdminSections(user).some((section) => section.pages.includes('workspaces'))
 	);

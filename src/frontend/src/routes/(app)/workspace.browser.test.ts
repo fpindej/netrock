@@ -2056,6 +2056,13 @@ it('drops owner commands and content on a failed membership check', async () => 
 	get.mockResolvedValueOnce({ response: new Response(null, { status: 404 }) });
 	window.dispatchEvent(new Event('focus'));
 	await expect.element(dialog).not.toBeInTheDocument();
+	await expect
+		.element(screen.getByRole('heading', { name: m.workspace_unavailable() }))
+		.toHaveFocus();
+	await expect
+		.element(screen.getByRole('link', { name: m.nav_dashboard(), exact: true }))
+		.toBeVisible();
+	await expect.element(screen.getByRole('button', { name: /Account menu/ })).toBeVisible();
 	expect(document.querySelector('form')).toBeNull();
 	expect(document.querySelector('a[href^="/t/"]')).toBeNull();
 	expect(refreshAll).toHaveBeenCalledOnce();

@@ -41,3 +41,8 @@ it('separates local role visibility and assistant use from ownership', () => {
 	expect(links[2]?.panel).toBe(true);
 	expect(workspaceLinks(owner, url()).map((item) => item.path)).not.toContain(base + '/assistant');
 });
+
+it('marks the server fallback when a policy read loses access', () => {
+	const links = workspaceLinks(owner, url('?view=assistant'), undefined, 'overview');
+	expect(links.filter((item) => item.active).map((item) => item.path)).toEqual([base]);
+});

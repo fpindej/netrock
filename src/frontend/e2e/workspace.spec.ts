@@ -261,6 +261,9 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			);
 			await second.getByRole('button', { name: /Choose a workspace.*Orchard/ }).click();
 			await second.getByRole('menuitem', { name: 'Northwind' }).click();
+			await expect(second).toHaveURL(north);
+			// A workspace switch loads a new document. Wait for the picker to hydrate.
+			await expect(second.locator('#svelte-announcer')).toBeAttached();
 			await expect(second.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
 			await second.getByRole('button', { name: /Choose a workspace.*Northwind/ }).click();
 			await second.getByRole('menuitem', { name: 'Orchard' }).click();

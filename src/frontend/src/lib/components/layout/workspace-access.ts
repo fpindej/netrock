@@ -1,3 +1,4 @@
+import { refreshAll } from '$app/navigation';
 import { browserClient } from '#lib/api';
 import type { WorkspaceAccess } from '#lib/types';
 
@@ -19,12 +20,15 @@ export function watchWorkspace(workspace: WorkspaceAccess, invalidate: () => voi
 				data?.tenantId === workspace.tenantId &&
 				data.membershipId === workspace.membershipId &&
 				data.isOwner === workspace.isOwner &&
-				data.name === workspace.name &&
+				typeof data.name === 'string' &&
+				data.name.trim() &&
 				Array.isArray(data.permissions) &&
 				data.permissions.length === workspace.permissions.length &&
 				workspace.permissions.every((permission) => data.permissions.includes(permission))
-			)
+			) {
+				if (data.name !== workspace.name && !lifetime.signal.aborted) void refreshAll();
 				return;
+			}
 		} catch {
 			// A failed recheck cannot keep protected content on screen.
 		} finally {

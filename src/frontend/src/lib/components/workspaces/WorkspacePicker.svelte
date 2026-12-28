@@ -32,7 +32,7 @@
 		>
 			<RefreshCw aria-hidden="true" /><span>{m.workspace_reload()}</span>
 		</Sidebar.MenuButton>
-	{:else if selected && current && destinations.length === 1}
+	{:else if selected && current && !directory && destinations.length === 1}
 		<div
 			class="flex h-10 items-center gap-2 px-2 text-sm font-semibold group-data-[collapsible=icon]:justify-center"
 			title={workspaceLabel}

@@ -22,13 +22,15 @@ export interface WorkspaceLink {
 export function workspaceLinks(
 	workspace: WorkspaceAccess | undefined,
 	url: Pick<URL, 'pathname' | 'hash'> & { searchParams: Pick<URLSearchParams, 'get'> },
-	assistant?: { available: boolean; tabOpen: boolean }
+	assistant?: { available: boolean; tabOpen: boolean },
+	renderedView?: string
 ): WorkspaceLink[] {
 	if (!workspace) return [];
 	const base = `t/${workspace.tenantId}` as const;
 	const overview = url.pathname === '/' + base;
 	if (!overview && !url.pathname.startsWith('/' + base + '/')) return [];
-	const view = overview ? url.searchParams.get('view') : null;
+	// A denied query can render Overview even if the request asked for an owner view.
+	const view = overview ? (renderedView ?? url.searchParams.get('view')) : null;
 	const links: WorkspaceLink[] = [];
 	if (workspace.isOwner)
 		links.push({
@@ -42,7 +44,7 @@ export function workspaceLinks(
 			label: m.nav_workspaceRoles,
 			icon: ShieldCheck,
 			path: `${base}#workspace-roles`,
-			active: overview && !view && url.hash === '#workspace-roles'
+			active: overview && (!view || view === 'overview') && url.hash === '#workspace-roles'
 		});
 	if (workspace.isOwner)
 		links.push(
