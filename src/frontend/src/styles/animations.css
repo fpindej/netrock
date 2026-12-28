@@ -52,18 +52,33 @@
 	animation: rise 240ms ease-out;
 }
 
-/* The surface and its backdrop enter and leave together. */
-@utility panel-motion {
-	&[data-state='open'] {
-		@apply animate-in;
-		animation-duration: 260ms;
-		animation-timing-function: ease-out;
+@utility transition-sidebar-item {
+	transition:
+		width 280ms ease-in-out,
+		height 280ms ease-in-out,
+		padding 280ms ease-in-out,
+		background-color 150ms ease-out,
+		color 150ms ease-out;
+}
+
+/* Transitions can reverse mid-flight. Only a newly mounted panel starts hidden. */
+@custom-variant panel-hidden {
+	@starting-style {
+		@slot;
 	}
+	&[data-state='closed'] {
+		@slot;
+	}
+}
+
+@utility panel-motion {
+	transition-property: opacity, scale, translate;
+	transition-duration: 260ms;
+	transition-timing-function: ease-out;
 
 	&[data-state='closed'] {
-		@apply animate-out;
-		animation-duration: 160ms;
-		animation-timing-function: ease-in;
+		transition-duration: 160ms;
+		transition-timing-function: ease-in;
 	}
 }
 

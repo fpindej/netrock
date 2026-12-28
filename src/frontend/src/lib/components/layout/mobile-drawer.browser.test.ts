@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as browserPage, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -56,16 +57,46 @@ describe('mobile drawer', () => {
 		return { screen, trigger, drawer };
 	}
 
-	it('opens the navigation drawer and its backdrop in sync', async () => {
-		const { drawer } = await openDrawer();
-		const panel = getComputedStyle(drawer.element());
-		const backdrop = getComputedStyle(document.querySelector('[data-slot="sheet-overlay"]')!);
-		expect(panel.animationName).toBe('enter');
-		expect(panel.getPropertyValue('--tw-enter-translate-x').trim()).toBe('-100%');
-		expect(panel.animationDuration).toBe('0.26s');
-		expect(backdrop.animationDuration).toBe(panel.animationDuration);
-		expect(backdrop.animationTimingFunction).toBe(panel.animationTimingFunction);
-	});
+	it.each(['ltr', 'rtl'])(
+		'reverses an opening drawer from its current position (%s)',
+		async (dir) => {
+			const root = document.documentElement;
+			const original = root.dir;
+			root.dir = dir;
+			try {
+				const screen = await render(MobileShell, { user });
+				const trigger = screen.getByRole('button', { name: 'Toggle sidebar' }).first();
+				(trigger.element() as HTMLElement).click();
+				const drawer = screen.getByRole('dialog', { name: 'Navigation' });
+				await expect.element(drawer).toBeInTheDocument();
+				const panel = drawer.element();
+				const overlay = document.querySelector('[data-slot="sheet-overlay"]')!;
+				const style = getComputedStyle(panel);
+				expect(style.transitionDuration).toBe('0.26s');
+				expect(getComputedStyle(overlay).transitionDuration).toBe(style.transitionDuration);
+
+				// Pin both transitions to the same frame, independent of how fast CI renders.
+				for (const element of [panel, overlay]) {
+					const [transition] = element.getAnimations();
+					if (!transition) throw new Error('Missing opening transition');
+					transition.pause();
+					transition.currentTime = 100;
+				}
+				const offset = () => parseFloat(style.translate);
+				const midway = offset();
+				expect(Math.sign(midway)).toBe(dir === 'ltr' ? -1 : 1);
+				expect(Math.abs(midway)).toBeLessThan(100);
+				flushSync(navigate);
+				expect(panel.getAttribute('data-state')).toBe('closed');
+				expect(style.transitionDuration).toBe('0.16s');
+				expect(getComputedStyle(overlay).transitionDuration).toBe(style.transitionDuration);
+				expect(offset()).toBeCloseTo(midway, 1);
+				await expect.element(drawer).not.toBeInTheDocument();
+			} finally {
+				root.dir = original;
+			}
+		}
+	);
 
 	it('lists every page with Settings and the account at the bottom', async () => {
 		const { drawer } = await openDrawer();
@@ -106,6 +137,7 @@ describe('mobile drawer', () => {
 
 		const help = screen.getByRole('dialog', { name: 'Keyboard Shortcuts' });
 		await expect.element(help).toBeVisible();
+		expect(getComputedStyle(help.element()).transitionDuration).toBe('0.26s');
 		await expect.element(drawer).not.toBeInTheDocument();
 		await userEvent.keyboard('{Escape}');
 		await expect.element(help).not.toBeInTheDocument();
@@ -117,6 +149,10 @@ describe('desktop sidebar', () => {
 	it('aligns the account name with Settings and centers the avatar under the icon', async () => {
 		await browserPage.viewport(1440, 900);
 		const screen = await render(MobileShell, { user });
+		for (const slot of ['sidebar-gap', 'sidebar-container']) {
+			const element = document.querySelector(`[data-slot="${slot}"]`)!;
+			expect(getComputedStyle(element).transitionDuration).toBe('0.28s');
+		}
 		const settings = screen.getByRole('link', { name: 'Settings', exact: true }).element();
 		const account = screen.getByRole('button', { name: /^Ada Example/ }).element();
 		const textStart = (container: Element, text: string) => {

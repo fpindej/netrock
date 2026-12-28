@@ -141,9 +141,9 @@ Use motion to show what changed, where a panel came from or which control is act
 | --- | --- |
 | Pressing a button | Move down 1px on press. Keep keyboard focus, disabled state and the action immediate. |
 | Opening a disclosure | Use `group-open:rotate-180 motion-safe:transition-disclosure` on the chevron. Rotate over 200ms. Show the content immediately so focus can move into it. |
-| Switching mode or toggling a setting | Move the indicator with the 320ms `ease-control` spring sampled from Anime.js. Restore saved state without motion. Reserve overshoot for small controls. |
-| Resizing the desktop sidebar | Change the rail and its reserved space together over 280ms. |
-| Opening a dialog or drawer | Use `panel-motion` on both surface and backdrop. Open in 260ms and close in 160ms. Dialogs fade and scale from 98%. Drawers travel from their actual edge, including in right-to-left layouts. |
+| Switching mode or toggling a setting | Move the indicator with the 320ms `ease-control` spring sampled from Anime.js. Restore saved state without motion. Only the switch thumb and mode indicator may overshoot slightly. |
+| Resizing the desktop sidebar | Change the rail and its reserved space together over 280ms. Keep hover feedback fast at 150ms. |
+| Opening a dialog or drawer | Use `panel-motion` on both surface and backdrop. Set their initial and closed styles with `panel-hidden:` so a quick reversal continues from the current position. Open in 260ms and close in 160ms. Dialogs fade and scale from 98%. Drawers travel from their actual edge, including in right-to-left layouts. |
 | Opening the desktop assistant or sending a message | Use `motion-safe:animate-rise` once for the panel or pending turn, 4px over 240ms. Keep history and streaming text still. |
 
 Keep pages visible through sign-in and navigation. Never wait for animation before refreshing a session, changing focus or removing restricted content. Announce loading immediately and reveal visual progress only after 150ms. Avoid page fades, staggered tables, replay on hydration and motion on background refresh.

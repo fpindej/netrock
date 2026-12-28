@@ -4,12 +4,11 @@
 		base: 'bg-background fixed z-50 flex flex-col gap-4 shadow-lg panel-motion',
 		variants: {
 			side: {
-				top: 'data-[state=closed]:slide-out-to-top-[100%] data-[state=open]:slide-in-from-top-[100%] inset-x-0 top-0 h-auto border-b',
-				bottom:
-					'data-[state=closed]:slide-out-to-bottom-[100%] data-[state=open]:slide-in-from-bottom-[100%] inset-x-0 bottom-0 h-auto border-t',
-				left: 'data-[state=closed]:slide-out-to-left-[100%] data-[state=open]:slide-in-from-left-[100%] rtl:data-[state=closed]:slide-out-to-right-[100%] rtl:data-[state=open]:slide-in-from-right-[100%] inset-y-0 start-0 h-full w-3/4 border-e sm:max-w-sm',
+				top: 'panel-hidden:-translate-y-full inset-x-0 top-0 h-auto border-b',
+				bottom: 'panel-hidden:translate-y-full inset-x-0 bottom-0 h-auto border-t',
+				left: 'panel-hidden:-translate-x-full rtl:panel-hidden:translate-x-full inset-y-0 start-0 h-full w-3/4 border-e sm:max-w-sm',
 				right:
-					'data-[state=closed]:slide-out-to-right-[100%] data-[state=open]:slide-in-from-right-[100%] rtl:data-[state=closed]:slide-out-to-left-[100%] rtl:data-[state=open]:slide-in-from-left-[100%] inset-y-0 end-0 h-full w-3/4 border-s sm:max-w-sm'
+					'panel-hidden:translate-x-full rtl:panel-hidden:-translate-x-full inset-y-0 end-0 h-full w-3/4 border-s sm:max-w-sm'
 			}
 		},
 		defaultVariants: {
