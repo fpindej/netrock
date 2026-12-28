@@ -65,7 +65,9 @@ Keep the displayed rank and revision with the expected role, the role revision w
 
 ## Navigate a workspace
 
-Choose a workspace in the sidebar. On phones, open the navigation menu. The current workspace appears above the destinations you can use. With one membership, its name opens the workspace directly. With several, use the picker to switch. A platform operator with no membership can open **My workspaces → Check invitations** or **Workspace directory**. Accepting a member invitation gives the same picker and local tools as any other member with those grants.
+In single-workspace mode, signing in opens the workspace overview after the server verifies active membership. The sidebar keeps workspace tools available on personal pages. Use **Account overview** for account activity, invitations and ownership offers. Accounts without access still land on Home.
+
+In multiple-workspace mode, choose a workspace in the sidebar even if you currently belong to only one. On phones, open the navigation menu. The current workspace appears above the destinations you can use. With one membership, its name opens the workspace directly. With several, use the picker to switch. A platform operator with no membership can open **My workspaces → Check invitations** or **Workspace directory**. Accepting a member invitation gives the same picker and local tools as any other member with those grants.
 
 Use **Overview** to check your access, **Roles** to jump to the local role list, and **Members** for membership and ownership changes. **Assistant access** controls the workspace policy. **Assistant** opens chat when the service admits the current membership. **Activity** shows the local audit. Search with Ctrl+K or Cmd+K to reach the same destinations. Home, Profile, Settings and platform pages leave the workspace URL.
 

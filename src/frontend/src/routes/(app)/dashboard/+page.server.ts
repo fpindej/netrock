@@ -1,3 +1,4 @@
+import { redirect } from '@sveltejs/kit';
 import { createApiClient } from '#lib/api';
 import { isWorkspaceId } from '#lib/server/workspaces.ts';
 import type { OwnerOffer, WorkspaceInvitation } from '#lib/types';
@@ -24,7 +25,10 @@ function validInbox<T extends OwnerOffer | WorkspaceInvitation>(
 
 /** One unavailable inbox must leave the other and the rest of Home usable. */
 export const load: PageServerLoad = async ({ fetch, parent, url }) => {
-	const { user } = await parent();
+	const { user, singleWorkspace } = await parent();
+	if (singleWorkspace && !url.searchParams.has('account')) {
+		redirect(303, `/t/${singleWorkspace.tenantId}`);
+	}
 	if (!user.emailConfirmed) return { ownerOffers: [], invitations: [] };
 	const api = createApiClient(fetch, url.origin);
 	const [ownership, membership] = await Promise.all([

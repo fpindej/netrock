@@ -90,11 +90,12 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
         var approved = WorkspaceAuthorityReader.RecoverableOwners(db).Where(owner => owner.UserId == accountId);
         return (from member in db.Set<WorkspaceMembership>()
                 join workspace in db.Set<Workspace>() on member.TenantId equals workspace.Id
+                from installation in db.Set<WorkspaceInstallation>()
                 where member.UserId == accountId && !member.IsSuspended && workspace.Status == WorkspaceStatus.Active
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)
-                      && db.Set<WorkspaceInstallation>().Any(i => i.Multiple || i.DefaultWorkspaceId == workspace.Id)
+                      && (installation.Multiple || installation.DefaultWorkspaceId == workspace.Id)
                       && (!member.IsOwner || approved.Any(owner => owner.TenantId == member.TenantId && owner.Id == member.Id))
                 orderby workspace.Name, workspace.Id
-                select new WorkspaceDestination(workspace.Id, workspace.Name)).ToListAsync(ct);
+                select new WorkspaceDestination(workspace.Id, workspace.Name, !installation.Multiple)).ToListAsync(ct);
     }
 }

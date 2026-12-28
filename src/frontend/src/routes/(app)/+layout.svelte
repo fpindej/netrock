@@ -50,7 +50,13 @@
 	const remembered = $derived(
 		!page.params.tenantId && checked?.scope === scope ? checked : undefined
 	);
-	const navigation = $derived(workspace ?? remembered?.access);
+	const singleMode = $derived(
+		data.destinations?.length === 1 && data.destinations[0]?.isSingleWorkspace === true
+	);
+	const single = $derived(
+		!routeTenant && data.singleWorkspace !== invalidated ? data.singleWorkspace : undefined
+	);
+	const navigation = $derived(workspace ?? single ?? remembered?.access);
 
 	// Consume the outgoing page once, before the next paint. This is presentation only:
 	// a cold load, different account, missing destination or changed enrollment starts empty.
@@ -73,6 +79,10 @@
 			return;
 		}
 
+		if (singleMode) {
+			checked = undefined;
+			return;
+		}
 		const selection = readWorkspaceSelection(current.userId);
 		if (!selection) return;
 		const lifetime = new AbortController();
@@ -141,12 +151,12 @@
 
 	// Tear down the old controls and dialogs before asking Kit for a fresh server snapshot.
 	$effect(() => {
-		const current = workspace;
+		const current = workspace ?? single;
 		if (!current) return;
 		return watchWorkspace(current, () => {
 			shortcutsState.isCommandPaletteOpen = false;
 			invalidated = current;
-			void tick().then(focusPage);
+			if (routeTenant) void tick().then(focusPage);
 			void refreshAll();
 		});
 	});

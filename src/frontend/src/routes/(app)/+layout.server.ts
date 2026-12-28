@@ -1,4 +1,8 @@
-import { getWorkspaceAssistant, getWorkspaceDestinations } from '#lib/server/workspaces.ts';
+import {
+	getWorkspaceAssistant,
+	getWorkspaceDestinations,
+	readWorkspaceAccess
+} from '#lib/server/workspaces.ts';
 import { error, redirect } from '@sveltejs/kit';
 import { routes } from '#lib/config';
 import * as m from '#lib/paraglide/messages';
@@ -10,6 +14,7 @@ export const load: LayoutServerLoad = async ({
 	fetch,
 	url,
 	params,
+	request,
 	setHeaders
 }) => {
 	const { user, backendError, hadSession } = await parent();
@@ -46,7 +51,19 @@ export const load: LayoutServerLoad = async ({
 		getWorkspaceDestinations(fetch, url.origin),
 		params.tenantId ? getWorkspaceAssistant(fetch, url.origin, params.tenantId) : undefined
 	]);
+	// A single visible membership in a multi-workspace installation is still a choice.
+	const only = destinations?.length === 1 ? destinations[0] : undefined;
+	const singleWorkspace =
+		!params.tenantId && only?.isSingleWorkspace === true
+			? await readWorkspaceAccess({
+					fetch,
+					params: { tenantId: only.tenantId },
+					url,
+					request
+				}).catch(() => undefined)
+			: undefined;
 	return {
+		...(singleWorkspace ? { singleWorkspace } : {}),
 		user,
 		destinations,
 		sidebarOpen,

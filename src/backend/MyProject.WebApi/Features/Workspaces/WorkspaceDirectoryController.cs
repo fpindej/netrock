@@ -26,7 +26,7 @@ public sealed class WorkspaceDirectoryController(IWorkspaceDirectory directory) 
     public async Task<ActionResult<WorkspaceDestinationResponse[]>> ListMyWorkspaces(CancellationToken cancellationToken)
     {
         var results = await directory.ListMineAsync(cancellationToken);
-        return Ok(results.Select(w => new WorkspaceDestinationResponse(w.TenantId, w.Name)).ToArray());
+        return Ok(results.Select(w => new WorkspaceDestinationResponse(w.TenantId, w.Name, w.IsSingleWorkspace)).ToArray());
     }
 
     /// <summary>Lists pending ownership offers for the signed-in account.</summary>

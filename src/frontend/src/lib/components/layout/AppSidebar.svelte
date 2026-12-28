@@ -121,7 +121,15 @@
 	<Sidebar.MenuItem>
 		<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item)} class={itemClass}>
 			{#snippet child({ props })}
-				<a href={resolve(item.path)} aria-current={isActive(item) ? 'page' : undefined} {...props}>
+				<a
+					href={resolve(
+						item.path === routes.dashboard && page.data.destinations?.[0]?.isSingleWorkspace
+							? `${routes.dashboard}?account`
+							: item.path
+					)}
+					aria-current={isActive(item) ? 'page' : undefined}
+					{...props}
+				>
 					<item.icon />
 					<span class="min-w-0 flex-1 truncate">{item.title()}</span>
 				</a>

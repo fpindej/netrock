@@ -21,7 +21,9 @@ export type WorkspaceAssistantPolicy = components['schemas']['AssistantWorkspace
 export type WorkspaceRoles = components['schemas']['WorkspaceRolesResponse'];
 export type WorkspaceRole = components['schemas']['WorkspaceRoleResponse'];
 export type WorkspaceAccess = components['schemas']['WorkspaceAccessResponse'];
-export type WorkspaceDestination = components['schemas']['WorkspaceDestinationResponse'];
+type DirectoryEntry = components['schemas']['WorkspaceDestinationResponse'];
+export type WorkspaceDestination = Pick<DirectoryEntry, 'tenantId' | 'name'> &
+	Partial<Pick<DirectoryEntry, 'isSingleWorkspace'>>;
 export type User = components['schemas']['UserResponse'];
 export type UserSessions = components['schemas']['UserSessionsResponse'];
 export type AdminUserPage = components['schemas']['ListUsersResponse'];

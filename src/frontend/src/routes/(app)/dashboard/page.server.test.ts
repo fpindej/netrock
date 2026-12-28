@@ -81,3 +81,18 @@ it('keeps verified invitations available when ownership offers fail', async () =
 		expect(await inbox(response)).toEqual({ ownerOffers: [offer], invitations: null });
 	}
 });
+
+it('opens a verified single workspace directly and preserves the explicit account overview', async () => {
+	const home = (query: string) =>
+		load(
+			createMockLoadEvent({
+				url: new URL('http://localhost/dashboard' + query),
+				parent: async () => ({
+					user: { emailConfirmed: false },
+					singleWorkspace: { tenantId: offer.tenantId, permissions: [] }
+				})
+			}) as unknown as Parameters<typeof load>[0]
+		);
+	await expect(home('')).rejects.toMatchObject({ status: 303, location: '/t/' + offer.tenantId });
+	await expect(home('?account')).resolves.toEqual({ ownerOffers: [], invitations: [] });
+});
