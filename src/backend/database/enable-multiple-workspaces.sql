@@ -78,7 +78,7 @@ LOCK TABLE auth."OwnershipRevocations", auth."Users", auth."Roles", auth."UserRo
     IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 LOCK TABLE auth."WorkspaceSupportGrants", auth."WorkspaceInstallation", auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
-    auth."WorkspaceInvitations", auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies",
+    auth."WorkspaceInvitations", auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", auth."AssistantWorkspaceKeys", auth."AssistantFundingUsage",
     auth."WorkspaceConversations", auth."WorkspaceExchanges", audit."WorkspaceAuditEvents" IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 CREATE TEMP TABLE enable_state (outcome text NOT NULL, fingerprint text NOT NULL, tenant_id uuid, receipt uuid,
@@ -119,6 +119,7 @@ CREATE FUNCTION pg_temp.enable_secured() RETURNS regclass[] LANGUAGE sql STABLE 
         'auth."WorkspaceRolePermissions"'::regclass, 'auth."WorkspaceOwnerOffers"'::regclass,
         'auth."WorkspaceInvitations"'::regclass, 'auth."AssistantWorkspaceUsage"'::regclass,
         'auth."AssistantWorkspacePolicies"'::regclass,
+        'auth."AssistantWorkspaceKeys"'::regclass, 'auth."AssistantFundingUsage"'::regclass,
         'auth."WorkspaceConversations"'::regclass, 'auth."WorkspaceExchanges"'::regclass, 'audit."WorkspaceAuditEvents"'::regclass]
 $$;
 
@@ -140,8 +141,9 @@ DECLARE
     t regclass;
 BEGIN
     FOREACH t IN ARRAY pg_temp.enable_secured() LOOP
-        -- As in the cutover: these four keep FORCE throughout and are never read here.
+        -- As in the cutover: these assistant tables keep FORCE throughout and are never read here.
         CONTINUE WHEN t IN ('auth."AssistantWorkspaceUsage"'::regclass, 'auth."AssistantWorkspacePolicies"'::regclass,
+            'auth."AssistantWorkspaceKeys"'::regclass, 'auth."AssistantFundingUsage"'::regclass,
             'auth."WorkspaceConversations"'::regclass, 'auth."WorkspaceExchanges"'::regclass);
         EXECUTE pg_catalog.format('ALTER TABLE %s %s ROW LEVEL SECURITY', t, CASE WHEN forced THEN 'FORCE' ELSE 'NO FORCE' END);
     END LOOP;

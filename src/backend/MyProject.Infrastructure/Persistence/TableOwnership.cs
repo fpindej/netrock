@@ -23,8 +23,8 @@ internal static class TableOwnership
         // Workspace data, including the directory itself. See the embedded verify-*.sql scripts.
         ("auth", "Workspaces" or "WorkspaceMemberships" or "WorkspaceRoles" or "WorkspaceRoleAssignments"
             or "WorkspaceRolePermissions" or "WorkspaceOwnerOffers" or "WorkspaceInvitations"
-            or "AssistantWorkspaceUsage" or "AssistantWorkspacePolicies" or "WorkspaceConversations"
-            or "WorkspaceExchanges") or ("audit", "WorkspaceAuditEvents") => true,
+            or "AssistantWorkspaceUsage" or "AssistantWorkspacePolicies" or "AssistantWorkspaceKeys" or "AssistantFundingUsage"
+            or "WorkspaceConversations" or "WorkspaceExchanges") or ("audit", "WorkspaceAuditEvents") => true,
 
         // Platform operations, installation and account identity. Support grants are platform
         // receipts referenced by the directory policies, not memberships.

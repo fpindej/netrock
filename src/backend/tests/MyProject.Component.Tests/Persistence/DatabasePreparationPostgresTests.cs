@@ -167,6 +167,8 @@ public sealed class DatabasePreparationPostgresTests
         expected["auth.\"WorkspaceInstallation\""] = "SELECT";
         expected["auth.\"AssistantWorkspaceUsage\""] = "INSERT,SELECT,UPDATE";
         expected["auth.\"AssistantWorkspacePolicies\""] = "INSERT,SELECT,UPDATE";
+        expected["auth.\"AssistantFundingUsage\""] = "INSERT,SELECT,UPDATE";
+        expected["auth.\"AssistantWorkspaceKeys\""] = "INSERT,SELECT,UPDATE";
         expected["auth.\"WorkspaceSupportGrants\""] = "INSERT,SELECT";
         expected["hangfire.schema"] = "SELECT";
         if (HasMigrations()) expected["public.\"__EFMigrationsHistory\""] = "SELECT";

@@ -20,6 +20,7 @@ internal static class RuntimeDatabaseVerifier
     private static readonly Lazy<string> DirectoryScript = new(() => ReadScript("verify-workspace-directory.sql"));
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
     private static readonly Lazy<string> WorkspacePolicyScript = new(() => ReadScript("verify-assistant-workspace-policy.sql"));
+    private static readonly Lazy<string> AssistantFundingScript = new(() => ReadScript("verify-assistant-funding.sql"));
     private static readonly Lazy<string> WorkspaceHistoryScript = new(() => ReadScript("verify-workspace-assistant-history.sql"));
     private static readonly Lazy<string> WorkspaceHistoryChecks = new(() => HistoryTransactionBody(WorkspaceHistoryScript.Value));
     private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
@@ -46,6 +47,7 @@ internal static class RuntimeDatabaseVerifier
             await VerifyWorkspaceInvitationsAsync(connection, cancellationToken);
             await VerifyWorkspaceUsageAsync(connection, cancellationToken);
             await VerifyWorkspacePolicyAsync(connection, cancellationToken);
+            await VerifyAssistantFundingAsync(connection, cancellationToken);
             await VerifyWorkspaceHistoryAsync(connection, cancellationToken);
             await TableOwnership.VerifyAsync(connection, TableOwnership.Review(db), cancellationToken);
             await VerifyInstallationAsync(connection, cancellationToken);
@@ -108,6 +110,13 @@ internal static class RuntimeDatabaseVerifier
     internal static async Task VerifyWorkspacePolicyAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(WorkspacePolicyScript.Value, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Checks that credentials and payer counters enforce workspace isolation.</summary>
+    internal static async Task VerifyAssistantFundingAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(AssistantFundingScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

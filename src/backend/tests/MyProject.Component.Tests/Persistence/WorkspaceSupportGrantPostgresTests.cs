@@ -9,6 +9,7 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
+using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
@@ -544,6 +545,19 @@ public sealed class WorkspaceSupportGrantPostgresTests
         var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
         await using var runtime = database.CreateRuntimeDataSource();
 
+        await using var seeded = Admin(database);
+        seeded.AddRange(
+            new AssistantWorkspaceKey { TenantId = _default, Provider = "Example", Revision = Guid.NewGuid(), EncryptedKey = "sealed" },
+            new AssistantFundingUsage
+            {
+                TenantId = _default,
+                Provider = "Example",
+                Source = "Workspace",
+                Model = "sample",
+                Day = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime),
+                Requests = 1
+            });
+        await seeded.SaveChangesAsync();
         var visible = await CountAsync(runtime, readOnly: true, $"SELECT set_config('app.support_grant', '{grantId}', true)");
         Assert.Equal(new Dictionary<string, long>
         {
@@ -557,6 +571,8 @@ public sealed class WorkspaceSupportGrantPostgresTests
             ["WorkspaceAuditEvents"] = 0,
             ["AssistantWorkspaceUsage"] = 0,
             ["AssistantWorkspacePolicies"] = 0,
+            ["AssistantFundingUsage"] = 0,
+            ["AssistantWorkspaceKeys"] = 0,
             ["WorkspaceConversations"] = 0,
             ["WorkspaceExchanges"] = 0
         }, visible);
@@ -1047,6 +1063,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
             """auth."WorkspaceRoleAssignments" """, """auth."WorkspaceRolePermissions" """,
             """auth."WorkspaceOwnerOffers" """, """auth."WorkspaceInvitations" """, """audit."WorkspaceAuditEvents" """,
             """auth."AssistantWorkspaceUsage" """, """auth."AssistantWorkspacePolicies" """,
+            """auth."AssistantWorkspaceKeys" """, """auth."AssistantFundingUsage" """,
             """auth."WorkspaceConversations" """, """auth."WorkspaceExchanges" """
         ];
         await using var connection = await runtime.OpenConnectionAsync();

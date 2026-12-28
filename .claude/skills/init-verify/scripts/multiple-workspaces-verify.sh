@@ -19,8 +19,8 @@ HERE=$(cd -P "$(dirname "$0")" && pwd -P)
 source "$HERE/upgrade-rehearsal.sh"
 docker cp "$REPO/src/backend/database/workspace-cutover.sql" "$CONTAINER:/work/cutover.sql" >/dev/null
 docker cp "$REPO/src/backend/database/enable-multiple-workspaces.sql" "$CONTAINER:/work/enable.sql" >/dev/null
-for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql workspace-assistant-history-row-security.sql \
-    verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-workspace-assistant-history.sql; do
+for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql assistant-funding-row-security.sql workspace-assistant-history-row-security.sql \
+    verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-assistant-funding.sql verify-workspace-assistant-history.sql; do
     docker cp "$REPO/src/backend/database/$f" "$CONTAINER:/work/$f" >/dev/null
 done
 U=00000000-0000-4000-8000-000000000
@@ -48,7 +48,7 @@ BEGIN
 END \$\$;
 GRANT USAGE ON SCHEMA auth, audit, hangfire TO app_owner;
 SQL
-for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql workspace-assistant-history-row-security.sql; do
+for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql assistant-funding-row-security.sql workspace-assistant-history-row-security.sql; do
     setup base -c 'SET ROLE app_owner' -f "/work/$f" >/dev/null
 done
 setup base <<'SQL'
@@ -58,26 +58,27 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleCl
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
     auth."WorkspaceInvitations", auth."WorkspaceConversations" TO app_runtime;
-GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" TO app_runtime;
+GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", auth."AssistantWorkspaceKeys", auth."AssistantFundingUsage" TO app_runtime;
 GRANT SELECT, INSERT, UPDATE ("EndedAt", "EndReason", "EndedByUserId") ON auth."WorkspaceSupportGrants" TO app_runtime;
 GRANT SELECT ON auth."WorkspaceInstallation" TO app_runtime;
 GRANT SELECT, INSERT ON audit."WorkspaceAuditEvents", auth."WorkspaceExchanges" TO app_runtime;
 SQL
 runtime_verify() {
     local f
-    for f in verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-workspace-assistant-history.sql; do
+    for f in verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-assistant-funding.sql verify-workspace-assistant-history.sql; do
         docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U app_runtime -d "$1" -f "/work/$f" >/dev/null ||
             fail "$f as the runtime login on $1"
     done
 }
 FORCED="SELECT count(*) FROM pg_class WHERE relrowsecurity AND relforcerowsecurity AND oid IN (
     'auth.\"WorkspaceSupportGrants\"'::regclass, 'auth.\"WorkspaceConversations\"'::regclass, 'auth.\"WorkspaceExchanges\"'::regclass,
+    'auth.\"AssistantWorkspaceKeys\"'::regclass, 'auth.\"AssistantFundingUsage\"'::regclass,
     'auth.\"AssistantWorkspacePolicies\"'::regclass, 'auth.\"AssistantWorkspaceUsage\"'::regclass, 'auth.\"Workspaces\"'::regclass, 'auth.\"WorkspaceMemberships\"'::regclass, 'auth.\"WorkspaceRoles\"'::regclass,
     'auth.\"WorkspaceRoleAssignments\"'::regclass, 'auth.\"WorkspaceRolePermissions\"'::regclass,
     'auth.\"WorkspaceOwnerOffers\"'::regclass, 'auth.\"WorkspaceInvitations\"'::regclass, 'audit.\"WorkspaceAuditEvents\"'::regclass)"
 POLICIES="SELECT md5(string_agg(format('%s %s %s %s %s', polrelid::regclass, polname, polcmd,
     pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), E'\\n' ORDER BY polrelid::regclass::text, polname)) FROM pg_policy"
-[ "$(q base "$FORCED")" = 13 ] || fail 'base: expected thirteen forced tables'
+[ "$(q base "$FORCED")" = 15 ] || fail 'base: expected fifteen forced tables'
 BASE_POLICIES=$(q base "$POLICIES")
 
 step 'Activated: workspace cutover applied, first owner accepted, live credentials and an overdue support grant'
@@ -115,7 +116,7 @@ SQL
 q postgres 'CREATE DATABASE activated TEMPLATE base' >/dev/null
 fresh() { CASE=$((CASE + 1)); DB="c$CASE"; q postgres "CREATE DATABASE $DB TEMPLATE activated" >/dev/null; }
 runtime_verify activated
-[ "$(q activated "$FORCED")" = 13 ] && [ "$(q activated "$POLICIES")" = "$BASE_POLICIES" ] || fail 'activated: row security'
+[ "$(q activated "$FORCED")" = 15 ] && [ "$(q activated "$POLICIES")" = "$BASE_POLICIES" ] || fail 'activated: row security'
 echo "ok: workspace $TENANT Active, owner $OWNER, overdue support grant, live credentials, runtime verification passes"
 
 # enable <db> [psql args...]: as $RUN_AS. Output in $WORK/out, exit code in $RC.
@@ -136,7 +137,7 @@ rejects() {
     [ "$RC" != 0 ] || { cat "$WORK/out" >&2; fail "$label: accepted"; }
     grep -qF -- "$expect" "$WORK/out" || { cat "$WORK/out" >&2; fail "$label: expected '$expect'"; }
     [ "$(fingerprint "$DB")" = "$before" ] || fail "$label: database changed"
-    [ "$(q "$DB" "$FORCED")" = 13 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail "$label: row security changed"
+    [ "$(q "$DB" "$FORCED")" = 15 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail "$label: row security changed"
     echo "ok: rejects $label (exit $RC, unchanged, still forced)"
 }
 changed() { { diff <(echo "$1") <(echo "$2") || true; } | sed -n 's/^> //p' | cut -d' ' -f1 | paste -sd' ' -; }
@@ -158,7 +159,7 @@ for line in "owner *| $OWNER *| recoverable owner" "operator *| $OPERATOR *| eli
     grep -q -- "$line" "$WORK/out" || { cat "$WORK/out" >&2; fail "plan lacks: $line"; }
 done
 [ "$(fingerprint "$DB")" = "$BEFORE" ] || fail 'dry run changed the database'
-[ "$(q "$DB" "$FORCED")" = 13 ] || fail 'dry run left row security unforced'
+[ "$(q "$DB" "$FORCED")" = 15 ] || fail 'dry run left row security unforced'
 echo 'ok: inventory and dry run list owner, operator, closures and revocations, change nothing'
 
 step 'Restore the full pre-transition backup with forced row security'
@@ -170,7 +171,7 @@ docker exec "$CONTAINER" pg_dump -U postgres -d "$DB" -Fc -f /tmp/before-mode.du
 q postgres 'CREATE DATABASE rollback TEMPLATE template0' >/dev/null
 docker exec "$CONTAINER" pg_restore -U postgres -d rollback --exit-on-error /tmp/before-mode.dump
 [ "$(fingerprint rollback)" = "$BEFORE" ] || fail 'restore changed table counts or contents'
-[ "$(q rollback "$FORCED")" = 13 ] && [ "$(q rollback "$POLICIES")" = "$BASE_POLICIES" ] || fail 'restore changed row security'
+[ "$(q rollback "$FORCED")" = 15 ] && [ "$(q rollback "$POLICIES")" = "$BASE_POLICIES" ] || fail 'restore changed row security'
 [ "$(inventory rollback)" = "$INV" ] || fail 'restored inventory differs'
 runtime_verify rollback
 echo 'ok: owner dump refused, full restore matches rows, policies, inventory and runtime checks'
@@ -331,7 +332,7 @@ EXPECTED='audit.AuditEvents auth.RefreshTokens auth.Sessions auth.TwoFactorChall
     fail 'live credentials or approvals remain'
 [ "$(q "$DB" "SELECT count(*) FROM auth.\"EmailTokens\" WHERE NOT \"Used\" AND \"ExpiresAt\" > now()")" = "$(q activated "SELECT count(*) FROM auth.\"EmailTokens\" WHERE NOT \"Used\" AND \"ExpiresAt\" > now()")" ] ||
     fail 'pending email links changed'
-[ "$(q "$DB" "$FORCED")" = 13 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail 'row security changed by apply'
+[ "$(q "$DB" "$FORCED")" = 15 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail 'row security changed by apply'
 echo 'ok: Multiple = true for the same default, overdue grant closed with its receipt, transition receipt, credentials revoked, directory, stamps and email links unchanged'
 
 step 'Runtime view after apply'
@@ -367,7 +368,7 @@ enable "$DB" -v apply=on -v default_workspace="$TENANT" -v incident=CHG-829 -v a
 { [ "$RC" = 0 ] && grep -q 'outcome *| already_enabled' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'repeat apply after new sign-in'; }
 [ "$(fingerprint "$DB")" = "$AFTER" ] || fail 'clean repeat changed the database (a new session must survive)'
 rejects 'a repeat with another default workspace' 'is not the current default workspace' "${DECIDE[@]}" -v default_workspace="${U}851"
-[ "$(q "$DB" "$FORCED")" = 13 ] || fail 'clean repeat left row security unforced'
+[ "$(q "$DB" "$FORCED")" = 15 ] || fail 'clean repeat left row security unforced'
 echo 'ok: clean repeat reports already_enabled and changes nothing, not even sessions opened after the transition'
 
 printf '\nPASS: multiple workspaces transition verified\n'
