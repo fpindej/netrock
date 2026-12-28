@@ -240,7 +240,7 @@
 					{/if}
 				</Dialog.Description>
 			</Dialog.Header>
-			<form onsubmit={save} class="space-y-5">
+			<form onsubmit={save} class="min-w-0 space-y-5">
 				{#if naming}
 					<div>
 						<Label for="workspace-role-name">{m.admin_roles_name()}</Label>
@@ -254,7 +254,7 @@
 					</div>
 				{/if}
 				{#if edit.kind === 'create' || edit.kind === 'permissions'}
-					<fieldset disabled={pending}>
+					<fieldset class="min-w-0" disabled={pending}>
 						<legend class="mb-1 text-sm font-medium">{m.admin_roles_permissionsTitle()}</legend>
 						{#if inventory.grantablePermissions.some((code) => code.startsWith('assistant.') && code !== 'assistant.use')}
 							<p class="mb-2 text-sm text-muted-foreground">{m.workspace_roles_assistant_hint()}</p>

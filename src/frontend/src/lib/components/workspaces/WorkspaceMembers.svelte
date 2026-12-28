@@ -7,7 +7,8 @@
 	import { formatAuditDateFull } from '#lib/utils';
 	import { createCooldown } from '#lib/state';
 	import * as Card from '#lib/components/ui/card';
-	import { Ellipsis } from '@lucide/svelte';
+	import { Badge } from '#lib/components/ui/badge';
+	import { Ellipsis, Crown } from '@lucide/svelte';
 	import * as Menu from '#lib/components/ui/dropdown-menu';
 	import * as Dialog from '#lib/components/ui/dialog';
 	import { Pagination } from '#lib/components/admin';
@@ -206,16 +207,26 @@
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1 text-sm">
 							<h3 class="font-semibold wrap-anywhere"><bdi>{address}</bdi></h3>
-							<p class="wrap-anywhere text-muted-foreground">
-								{#if member.isSuspended}<span class="font-semibold text-foreground">
+							<div class="flex flex-wrap items-center gap-1.5 py-1">
+								{#if member.isSuspended}<Badge variant="outline">
 										{m.workspace_members_suspended()}
-									</span> ·
+									</Badge>{/if}
+								{#if member.isOwner}
+									<Badge variant="secondary" class="gap-1">
+										<Crown class="size-3.5" aria-hidden="true" />{m.workspace_owner()}
+									</Badge>
+								{:else}
+									{#each member.roleIds as id (id)}
+										<Badge variant="secondary" class="max-w-full">
+											<bdi class="min-w-0 wrap-anywhere">{roles.get(id)}</bdi>
+										</Badge>
+									{:else}
+										<span class="text-sm text-muted-foreground">
+											{m.workspace_members_no_roles()}
+										</span>
+									{/each}
 								{/if}
-								{member.isOwner
-									? m.workspace_owner()
-									: member.roleIds.map((id) => roles.get(id)).join(', ') ||
-										m.workspace_members_no_roles()}
-							</p>
+							</div>
 							<EntityId
 								compact
 								label={m.entity_id_membership()}

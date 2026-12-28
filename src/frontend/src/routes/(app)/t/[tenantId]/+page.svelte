@@ -2,7 +2,7 @@
 	import { AssistantPersonalKeys, AssistantTrigger } from '#lib/components/assistant';
 	import { refreshAll } from '$app/navigation';
 	import {
-		workspacePermissionLabel,
+		WorkspaceOverview,
 		WorkspaceMembers,
 		WorkspaceAuditLog,
 		WorkspaceAssistantSettings,
@@ -12,7 +12,7 @@
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/components/ui/sonner';
 	import { onDestroy } from 'svelte';
-	import { EntityId, PageHeader } from '#lib/components/common';
+	import { PageHeader } from '#lib/components/common';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -77,55 +77,14 @@
 		{#if form && 'recheck' in form}<p role="alert" class="text-sm text-destructive">
 				{form.message}
 			</p>{/if}
-		<div class="grid min-w-0 gap-5 {workspace.isOwner ? '@min-[54rem]:grid-cols-2' : 'max-w-3xl'}">
-			<Card.Root class="@container min-w-0">
-				<Card.Header>
-					<Card.Title>{m.workspace_access()}</Card.Title>
-					<Card.Description>
-						{workspace.isOwner ? m.workspace_access_owner() : m.workspace_access_member()}
-					</Card.Description>
-				</Card.Header>
-				<Card.Content>
-					<dl
-						class="space-y-3 text-sm @min-[29rem]:[&_dd]:mt-0 @min-[29rem]:[&>div]:grid @min-[29rem]:[&>div]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @min-[29rem]:[&>div]:items-center @min-[29rem]:[&>div]:gap-3"
-					>
-						<div>
-							<dt class="text-muted-foreground">{m.workspace_access_grants()}</dt>
-							<dd class="mt-1 wrap-anywhere">
-								{workspace.permissions.map(workspacePermissionLabel).join(', ') ||
-									(workspace.isOwner ? m.workspace_access_none() : m.workspace_no_role())}
-							</dd>
-						</div>
-						<div>
-							<dt class="text-muted-foreground">{m.profile_personalInfo_email()}</dt>
-							<dd class="mt-1 wrap-anywhere">{data.user.email}</dd>
-						</div>
-					</dl>
-					{#key workspace.membershipId}
-						<details class="mt-4 border-t pt-2 text-sm">
-							<summary
-								class="w-fit cursor-pointer rounded-sm py-3 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								{m.workspace_technical_details()}
-							</summary>
-							<dl class="space-y-3">
-								<div>
-									<dt class="text-muted-foreground">{m.workspace_id()}</dt>
-									<dd class="mt-1">
-										<EntityId label={m.workspace_id()} value={workspace.tenantId} />
-									</dd>
-								</div>
-								<div>
-									<dt class="text-muted-foreground">{m.workspace_membership_id()}</dt>
-									<dd class="mt-1">
-										<EntityId label={m.workspace_membership_id()} value={workspace.membershipId} />
-									</dd>
-								</div>
-							</dl>
-						</details>
-					{/key}
-				</Card.Content>
-			</Card.Root>
+		<div
+			class="grid min-w-0 gap-5 {workspace.isOwner
+				? 'items-start @min-[54rem]:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]'
+				: 'max-w-3xl'}"
+		>
+			{#key workspace.membershipId}
+				<WorkspaceOverview {workspace} />
+			{/key}
 			{#if workspace.isOwner}
 				<Card.Root class="min-w-0">
 					<Card.Header>

@@ -651,6 +651,10 @@ it.each([
 		expect(content().scrollWidth).toBe(content().clientWidth);
 		expect(root.scrollWidth).toBe(width);
 		expect(content().textContent.includes(m.workspace_roles_description())).toBe(isOwner);
+		expect(content().innerText).not.toContain(account('operator').email);
+		expect(content().innerText).not.toContain(memberId);
+		await capture('workspace-overview-' + width);
+		await screen.getByText(m.workspace_view_access()).click();
 		await expect
 			.element(screen.getByText(isOwner ? m.workspace_access_owner() : m.workspace_access_member()))
 			.toBeVisible();
@@ -740,6 +744,38 @@ async function roleFixture() {
 	});
 	return { screen, workspace };
 }
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('shows a responsive permission editor at %i in %s', async (width, locale) => {
+	await page.viewport(width, 850);
+	overwriteGetLocale(() => locale);
+	const { screen } = await roleFixture();
+	await screen
+		.getByRole('group', { name: 'Support' })
+		.getByRole('button', { name: m.admin_roles_permissionsTitle() })
+		.click();
+	const dialog = page.getByRole('dialog');
+	await expect
+		.element(
+			dialog.getByRole('heading', { name: m.workspace_roles_group_assistant(), exact: true })
+		)
+		.toBeVisible();
+	await expect
+		.element(dialog.getByRole('checkbox', { name: m.workspace_roles_view() }))
+		.toBeChecked();
+	await settle();
+	const bounds = dialog.element().getBoundingClientRect();
+	for (const element of dialog.element().querySelectorAll('label, button')) {
+		const box = element.getBoundingClientRect();
+		expect(box.left).toBeGreaterThanOrEqual(bounds.left);
+		expect(box.right).toBeLessThanOrEqual(bounds.right);
+	}
+	await checkAccessibility();
+	await capture('workspace-permission-editor-' + width);
+	await userEvent.keyboard('{Escape}');
+});
 
 it('keeps same-named roles tied to the selected workspace when switching', async () => {
 	const { screen, workspace } = await roleFixture();
@@ -964,6 +1000,15 @@ it('workspace access permits a local role reader to see grants without owner con
 	await userEvent.keyboard('{Enter}');
 	await expect.element(screen.getByText(workspace.membershipId, { exact: true })).toBeVisible();
 	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByText(m.workspace_roles_sameLevel())).toBeVisible();
+	const design = screen.getByRole('article', { name: 'Design' });
+	await expect.element(design.getByText(m.workspace_roles_memberCount({ count: 3 }))).toBeVisible();
+	await expect
+		.element(design.getByText(m.workspace_roles_permissionCount({ count: 2 })))
+		.toBeVisible();
+	await design.getByText(m.workspace_roles_inspect(), { exact: false }).click();
+	await expect.element(design.getByText(m.workspace_roles_assistant())).toBeVisible();
+	expect(design.element().querySelector('[role=checkbox]')).toBeNull();
 	await capture('workspace-role-reader');
 });
 

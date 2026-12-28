@@ -8,3 +8,4 @@ export { destinationLabels } from './destination-labels';
 export { default as WorkspaceAuditLog } from './WorkspaceAuditLog.svelte';
 export { workspacePermissionLabel } from './permission-label';
 export { default as WorkspaceRoleLadder } from './WorkspaceRoleLadder.svelte';
+export { default as WorkspaceOverview } from './WorkspaceOverview.svelte';

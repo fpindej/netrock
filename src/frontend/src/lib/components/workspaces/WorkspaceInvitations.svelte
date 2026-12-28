@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Badge } from '#lib/components/ui/badge';
+	import { MailPlus } from '@lucide/svelte';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
@@ -87,7 +89,8 @@
 
 <Card.Root id="invitations" class="min-w-0 scroll-mt-4">
 	<Card.Header>
-		<Card.Title class="wrap-anywhere">
+		<Card.Title class="flex items-start gap-2 wrap-anywhere">
+			<MailPlus class="size-5 shrink-0 text-primary" aria-hidden="true" />
 			{m.workspace_invites({ workspace: workspace.name })}
 		</Card.Title>
 		<Card.Description>{m.workspace_invites_help()}</Card.Description>
@@ -143,17 +146,20 @@
 				</div>
 			</form>
 			<div class="space-y-2 border-t pt-4 text-sm">
-				<h3 class="font-semibold">{m.workspace_invites_pending()}</h3>
+				<h3 class="flex items-center gap-2 font-semibold">
+					{m.workspace_invites_pending()}<Badge variant="secondary">{invitations.length}</Badge>
+				</h3>
 				{#if invitations.length}
 					<ul class="divide-y">
 						{#each invitations as invitation (invitation.id)}
 							<li class="flex flex-wrap items-center justify-between gap-2 py-3 last:pb-0">
 								<div class="min-w-0 space-y-1 wrap-anywhere">
-									<p class="font-medium">{invitation.email}</p>
+									<p class="font-medium"><bdi>{invitation.email}</bdi></p>
+									<p><bdi>{invitation.roleName ?? m.workspace_members_no_roles()}</bdi></p>
 									<p class="text-muted-foreground">
-										{invitation.roleName ?? m.workspace_members_no_roles()} · {m.workspace_offer_expires(
-											{ date: formatAuditDateFull(invitation.expiresAt, 'UTC') }
-										)}
+										{m.workspace_offer_expires({
+											date: formatAuditDateFull(invitation.expiresAt, 'UTC')
+										})}
 									</p>
 								</div>
 								<Button

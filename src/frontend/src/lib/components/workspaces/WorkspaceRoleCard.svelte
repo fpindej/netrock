@@ -32,7 +32,7 @@
 			{m.workspace_roles_permissionCount({ count: role.permissions.length })}
 		</span>
 	</div>
-	<div class="mt-auto space-y-2 pt-1">
+	<div class="space-y-2 pt-1">
 		{@render actions(role)}
 	</div>
 </article>
