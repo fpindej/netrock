@@ -362,8 +362,6 @@ SQL
     docker exec "$CONTAINER" pg_restore -U postgres -d baseline --role=release_owner --exit-on-error --no-owner /tmp/baseline.dump
     run_preparation false false baseline release_owner release-owner || { tail -n 20 "$LOG" >&2; fail 'release preparation'; }
     check_seeder "$OLD" before baseline
-    query postgres 'DROP DATABASE baseline' >/dev/null
-    query postgres 'DROP ROLE directory_runtime, release_owner' >/dev/null
 else
     check_seeder "$OLD" before
 fi
@@ -378,6 +376,18 @@ fingerprint upgraded >"$R/after.txt"
 grants upgraded >"$R/grants-after.txt"
 echo "history: $(history upgraded)"
 [ "$(history upgraded)" = "$OLD_INITIAL $(basename "$UPGRADE_CS" .cs)" ] || fail 'unexpected migration history'
+
+if [ -f "$OLD/$CUTOVER" ]; then
+    step "Upgrade the installation already secured by $FROM"
+    for attempt in 1 2; do
+        run_preparation false false baseline release_owner ||
+            { tail -n 20 "$LOG" >&2; fail "in-place preparation attempt $attempt"; }
+        [ "$(history baseline)" = "$(history upgraded)" ] || fail 'in-place migration history mismatch'
+        check_seeder "$NEW" after baseline
+    done
+    query postgres 'DROP DATABASE baseline' >/dev/null
+    query postgres 'DROP ROLE directory_runtime, release_owner' >/dev/null
+fi
 
 step 'Retained data and stored grants'
 diff "$R/before.txt" "$R/after.txt" >"$WORK/table.diff" || [ "$?" = 1 ] || fail 'could not compare table fingerprints'
@@ -611,6 +621,7 @@ done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
 
 if [ -f "$OLD/$CUTOVER" ]; then
+    step 'Refuse changing the existing workspace mode'
     if run_preparation false true; then fail 'preparation changed the existing workspace mode'; fi
     grep -Fq 'InitializeMultipleWorkspaces cannot change an existing installation' "$LOG" ||
         { tail -n 20 "$LOG" >&2; fail 'unexpected mode change failure'; }
