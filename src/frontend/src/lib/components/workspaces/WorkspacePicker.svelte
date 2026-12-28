@@ -19,6 +19,8 @@
 		onsearch: () => void;
 	}
 	let { destinations, selected, workspaceLabel, directory, onsearch }: Props = $props();
+	// A hidden tooltip on the drawer’s first focusable control would consume Escape.
+	const sidebar = Sidebar.useSidebar();
 	const labels = $derived(destinationLabels(destinations ?? []));
 	let current = $derived(destinations?.find((w) => w.tenantId === selected));
 	const button = 'gap-1.5 rounded-lg px-1.5';
@@ -81,7 +83,7 @@
 		<Sidebar.MenuButton
 			size="lg"
 			class={button}
-			tooltipContent={m.workspace_failed()}
+			tooltipContent={sidebar.isMobile ? undefined : m.workspace_failed()}
 			onclick={() => refreshAll()}
 		>
 			{@render brand(
@@ -92,7 +94,11 @@
 			)}
 		</Sidebar.MenuButton>
 	{:else if !directory && !destinations.length && !selected}
-		<Sidebar.MenuButton size="lg" class={button} tooltipContent={m.app_name()}>
+		<Sidebar.MenuButton
+			size="lg"
+			class={button}
+			tooltipContent={sidebar.isMobile ? undefined : m.app_name()}
+		>
 			{#snippet child({ props })}
 				<a {...props} href={resolve(routes.dashboard)}>
 					{@render brand(m.app_name())}
@@ -102,7 +108,11 @@
 	{:else if destinations.length === 1 && (!selected || (current && !directory))}
 		{@const only = destinations[0]!}
 		{@const name = workspaceLabel ?? only.name}
-		<Sidebar.MenuButton size="lg" class={button} tooltipContent={name}>
+		<Sidebar.MenuButton
+			size="lg"
+			class={button}
+			tooltipContent={sidebar.isMobile ? undefined : name}
+		>
 			{#snippet child({ props })}
 				<a
 					{...props}
@@ -119,7 +129,7 @@
 		<Sidebar.MenuButton
 			size="lg"
 			class={button}
-			tooltipContent={label}
+			tooltipContent={sidebar.isMobile ? undefined : label}
 			title={label}
 			aria-haspopup="dialog"
 			onclick={onsearch}
@@ -134,7 +144,7 @@
 						{...props}
 						size="lg"
 						class={button}
-						tooltipContent={label}
+						tooltipContent={sidebar.isMobile ? undefined : label}
 						title={label}
 					>
 						{@render brand(label, title, true)}
