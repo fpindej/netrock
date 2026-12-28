@@ -89,7 +89,10 @@
 			<span class="ms-auto font-normal text-muted-foreground" aria-hidden="true">
 				{#if total !== undefined}{m.audit_log_totalEvents({ count: total })}{/if}
 			</span>
-			<ChevronDown aria-hidden="true" class="size-4 group-open:rotate-180" />
+			<ChevronDown
+				aria-hidden="true"
+				class="size-4 group-open:rotate-180 motion-safe:transition-disclosure"
+			/>
 		</summary>
 		<Card.Content class="px-4 sm:px-6">
 			<form class="space-y-4" onsubmit={apply} novalidate>

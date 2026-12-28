@@ -28,6 +28,10 @@
 	class={cn('size-7', className)}
 	type="button"
 	onclick={(e: MouseEvent) => {
+		// WebKit leaves clicked buttons unfocused. Give the sheet a return target before it opens.
+		if (sidebar.isMobile && e.currentTarget instanceof HTMLElement) {
+			e.currentTarget.focus({ preventScroll: true });
+		}
 		onclick?.(e);
 		sidebar.toggle();
 	}}

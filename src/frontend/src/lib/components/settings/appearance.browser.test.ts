@@ -45,7 +45,7 @@ describe('Appearance', () => {
 				if (motion === 'reduce') expect(style.transitionDuration).toBe('0s');
 				else {
 					expect(style.transitionTimingFunction).toContain('linear(');
-					expect(style.transitionDuration).toBe('0.2s');
+					expect(style.transitionDuration).toBe('0.32s');
 				}
 				await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowLeft}');
 				const dark = screen.getByRole('radio', { name: 'Dark' });

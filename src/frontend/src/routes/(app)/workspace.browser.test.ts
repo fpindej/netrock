@@ -379,7 +379,7 @@ it('keeps search keyboard accessible with a collapsed sidebar and reduced motion
 		await userEvent.keyboard('{Enter}');
 		const dialog = screen.getByRole('dialog');
 		await expect.element(dialog.getByRole('combobox')).toHaveFocus();
-		expect(getComputedStyle(dialog.element()).animationName).toBe('none');
+		expect(getComputedStyle(dialog.element()).transitionDuration).toBe('0s');
 		await expect.element(dialog.getByText(m.nav_adminUsers())).toBeVisible();
 		await expect.element(dialog.getByText(m.nav_adminJobs())).not.toBeInTheDocument();
 		await userEvent.keyboard('{Escape}');

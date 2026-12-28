@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Motion guide</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font-family: var(--font-sans, system-ui, sans-serif);
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				color: var(--foreground, CanvasText);
+				font-size: 14px;
+				line-height: 1.5;
+			}
+			main {
+				max-width: 760px;
+				margin: auto;
+				--rate: 1;
+				--spring: linear(
+					0,
+					0.079,
+					0.251,
+					0.445,
+					0.622,
+					0.766,
+					0.872,
+					0.944,
+					0.989,
+					1.013,
+					1.023,
+					1.025,
+					1.023,
+					1.018,
+					1.013,
+					1.009,
+					1
+				);
+			}
+			header,
+			footer,
+			label,
+			.row {
+				display: flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 8px;
+			}
+			header,
+			.row {
+				justify-content: space-between;
+			}
+			button,
+			select {
+				color: inherit;
+				font: inherit;
+				background: transparent;
+				min-height: 44px;
+				padding: 0 12px;
+				border: 1px solid var(--border, #8888);
+				border-radius: var(--radius, 10px);
+				cursor: pointer;
+			}
+			button:focus-visible,
+			select:focus-visible {
+				outline: 3px solid var(--ring, #8075ff);
+				outline-offset: 2px;
+			}
+			#play {
+				background: var(--primary, #4f3bc9);
+				color: var(--primary-foreground, white);
+				font-weight: 600;
+				min-width: 118px;
+			}
+			section {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+				gap: 14px;
+				margin: 14px 0;
+			}
+			.example {
+				padding: 0;
+				border: 0;
+				text-align: left;
+				min-width: 0;
+			}
+			.row {
+				padding: 7px 1px 0;
+				font-weight: 600;
+			}
+			.time {
+				font: 12px var(--font-mono, monospace);
+				color: var(--muted-foreground, inherit);
+			}
+			.scene {
+				position: relative;
+				isolation: isolate;
+				display: grid;
+				place-items: center;
+				height: 140px;
+				border-radius: var(--radius, 14px);
+				border: 1px solid #d5d9e7;
+				color: #1b1e33;
+				background: #f5f6fa;
+				overflow: hidden;
+				color-scheme: light;
+			}
+			.example:hover .scene {
+				border-color: #9289db;
+			}
+			.track {
+				position: relative;
+				display: grid;
+				grid-template-columns: repeat(3, 1fr);
+				align-items: center;
+				width: 88%;
+				max-width: 280px;
+				height: 44px;
+				border: 4px solid #e4e6f0;
+				border-radius: 11px;
+				background: #e4e6f0;
+				text-align: center;
+				font-size: 13px;
+			}
+			.track::before {
+				content: '';
+				position: absolute;
+				inset: 0 auto 0 0;
+				width: 33.3333%;
+				background: white;
+				box-shadow: 0 1px 3px #16224b25;
+				border-radius: 8px;
+				transition: translate calc(320ms * var(--rate)) var(--spring);
+			}
+			.track span {
+				position: relative;
+			}
+			.on .track::before {
+				translate: 200% 0;
+			}
+			.line,
+			.window,
+			.drawer {
+				background: white;
+				border: 1px solid #d5d9e7;
+				padding: 14px;
+				border-radius: 12px;
+				width: 86%;
+			}
+			.line {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-weight: 600;
+			}
+			.activity {
+				display: none;
+				position: absolute;
+				bottom: 15px;
+				font-size: 12px;
+				color: #4b5270;
+			}
+			.on .activity {
+				display: block;
+			}
+			.arrow {
+				width: 18px;
+				height: 18px;
+				transition: rotate calc(200ms * var(--rate)) ease-out;
+			}
+			.on .arrow {
+				rotate: 180deg;
+			}
+			.under {
+				width: 84%;
+				font-weight: 600;
+			}
+			.under::after,
+			.window::after {
+				display: block;
+				content: '';
+				height: 7px;
+				width: 72%;
+				border-radius: 8px;
+				background: #d8dced;
+				box-shadow: 0 17px #e2e4f0;
+				margin: 13px 0 20px;
+			}
+			.cover {
+				position: absolute;
+				inset: 0;
+				display: grid;
+				place-items: center;
+			}
+			.cover::before {
+				content: '';
+				position: absolute;
+				inset: 0;
+				background: #191c34cc;
+				opacity: 0;
+			}
+			.drawer {
+				position: absolute;
+				inset: 0 auto 0 0;
+				display: grid;
+				align-content: center;
+				gap: 7px;
+				width: 62%;
+				translate: -100% 0;
+				border-radius: 0;
+				background: #f5f6fa;
+			}
+			.drawer b {
+				background: #e5e3ff;
+				color: #4136a6;
+				border-radius: 6px;
+				padding: 6px;
+			}
+			.window {
+				position: relative;
+				opacity: 0;
+				scale: 0.98;
+				width: 77%;
+				box-shadow: 0 6px 12px #100c2614;
+			}
+			.cover::before,
+			.window,
+			.drawer {
+				transition-property: opacity, scale, translate;
+				transition-duration: calc(160ms * var(--rate));
+				transition-timing-function: ease-in;
+			}
+			.on .cover::before,
+			.on .window,
+			.on .drawer {
+				opacity: 1;
+				scale: 1;
+				translate: 0 0;
+				transition-duration: calc(260ms * var(--rate));
+				transition-timing-function: ease-out;
+			}
+			footer {
+				font-size: 13px;
+				color: var(--muted-foreground, inherit);
+			}
+			#status {
+				font-size: 13px;
+			}
+			@media (max-width: 555px) {
+				main.playing .example:not(.current) {
+					display: none;
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				*,
+				*::before {
+					transition: none !important;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<button id="play" type="button">Play guide</button>
+				<label
+					>Speed
+					<select id="speed">
+						<option value="1">1× · Actual</option>
+						<option value="2">½× · Slow</option>
+						<option value="4">¼× · Inspect</option>
+						<option value="0">No motion</option>
+					</select></label
+				>
+			</header>
+			<section aria-label="Interactive motion examples">
+				<button class="example" aria-pressed="false">
+					<span class="scene" aria-hidden="true"
+						><span class="track"><span>Light</span><span>Dark</span><span>System</span></span></span
+					>
+					<span class="row">Mode selector <span class="time">320 ms</span></span>
+				</button>
+				<button class="example" aria-pressed="false">
+					<span class="scene" aria-hidden="true"
+						><span class="line"
+							>Activity history
+							<svg class="arrow" viewBox="0 0 24 24">
+								<path
+									d="M6 9l6 6 6-6"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/></svg></span
+						><span class="activity">Signed in · Today, 09:14</span></span
+					>
+					<span class="row">Disclosure arrow <span class="time">200 ms</span></span>
+				</button>
+				<button class="example" aria-pressed="false">
+					<span class="scene" aria-hidden="true"
+						><span class="under">Good afternoon</span
+						><span class="cover"
+							><span class="drawer"><b>Home</b><span>Profile</span><span>Settings</span></span></span
+						></span
+					>
+					<span class="row">Navigation drawer <span class="time">260 / 160 ms</span></span>
+				</button>
+				<button class="example" aria-pressed="false">
+					<span class="scene" aria-hidden="true"
+						><span class="under">Search the workspace</span
+						><span class="cover"
+							><span class="window"><b>Search commands</b></span></span
+						></span
+					>
+					<span class="row">Dialog and backdrop <span class="time">260 / 160 ms</span></span>
+				</button>
+			</section>
+			<p id="status" role="status">Choose an example to try it. Click again mid-motion to reverse.</p>
+			<footer>
+				Illustrations use the app timings. Playback leaves three seconds between actions. The two panel
+				timings cover opening and closing.
+			</footer>
+		</main>
+		<script>
+			const main = document.querySelector('main');
+			const play = document.querySelector('#play');
+			const speed = document.querySelector('#speed');
+			const statusLine = document.querySelector('#status');
+			const examples = Array.from(document.querySelectorAll('.example'));
+			const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+			const captions = [
+				'Follow the active marker. It settles gently into the next position.',
+				'The arrow turns while the content becomes available immediately.',
+				'The drawer enters from the edge. The background dims with it.',
+				'The dialog grows from 98% while the backdrop fades in.',
+			];
+			let timer;
+			function stop() {
+				clearTimeout(timer);
+				main.classList.remove('playing');
+				timer = undefined;
+				play.textContent = 'Play guide';
+			}
+			function setExample(i, on) {
+				examples[i].classList.toggle('on', on);
+				examples[i].setAttribute('aria-pressed', String(on));
+				statusLine.textContent = on ? captions[i] : 'Back to the starting position.';
+			}
+			function preference() {
+				stop();
+				speed.disabled = reduce.matches;
+				main.style.setProperty('--rate', reduce.matches ? '0' : speed.value);
+				statusLine.textContent = reduce.matches
+					? 'Device reduced motion is on. Examples change instantly.'
+					: 'Choose an example to try it. Click again mid-motion to reverse.';
+			}
+			examples.forEach(
+				(button, i) =>
+					(button.onclick = () => {
+						stop();
+						setExample(i, !button.classList.contains('on'));
+					}),
+			);
+			play.onclick = () => {
+				if (timer !== undefined) {
+					stop();
+					statusLine.textContent = 'Playback stopped. Choose an example or replay the guide.';
+					return;
+				}
+				play.textContent = 'Stop';
+				main.classList.add('playing');
+				examples.forEach((item, index) => item.classList.toggle('current', index === 0));
+				main.style.setProperty('--rate', '0');
+				examples.forEach((_, i) => setExample(i, false));
+				// Commit the reset at zero duration before replaying.
+				main.getBoundingClientRect();
+				main.style.setProperty('--rate', reduce.matches ? '0' : speed.value);
+				statusLine.textContent = 'Watch the mode selector first.';
+				let step = 0;
+				function next() {
+					const index = Math.floor(step / 2);
+					examples.forEach((item, i) => item.classList.toggle('current', i === index));
+					setExample(index, step % 2 === 0);
+					step++;
+					if (step < examples.length * 2) timer = setTimeout(next, 3000);
+					else {
+						timer = setTimeout(() => {
+							stop();
+							play.textContent = 'Replay';
+							statusLine.textContent = 'Try a slower speed or select an example to replay it.';
+						}, 1000);
+					}
+				}
+				timer = setTimeout(next, 700);
+			};
+			speed.onchange = preference;
+			reduce.addEventListener('change', preference);
+			preference();
+		</script>
+	</body>
+</html>
