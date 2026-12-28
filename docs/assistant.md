@@ -120,6 +120,12 @@ Operator credentials, workspace keys, personal keys and conversation data use AE
 
 ## Local navigation and job controls
 
-Type “Open Settings” or “Take me to Jobs” to open a page available to your account. The assistant matches these commands locally. Page context for questions is the visible page label, which you can remove before sending. The model cannot follow links or execute commands.
+Type “Open Settings”, “otevři Nastavení” or “Take me to Jobs” to open a page available to your account. The assistant matches these commands locally. The model cannot follow links or execute commands.
+
+An open chat can follow you to Home, Settings or Profile. The app checks your account and the original workspace membership again before showing the panel or **Resume chat** on a phone. On desktop, choose **Minimize chat** to use the page and **Resume chat** to return to the same draft. The panel minimizes automatically if it covers the control you tab to. Account pages never supply a page label to questions. On workspace pages, open the information next to the composer to inspect or remove the workspace label and check daily requests.
+
+Chats start in temporary mode. To keep future messages, open **History** and choose **New saved chat**. The expanded view shows recent chats alongside the composer when space permits. You can return to a temporary chat and its draft in the same tab. Reloading clears temporary messages and unsent drafts. Reopen saved conversations from **History**. Owners can see whether the deployment permits saving independently of the workspace preference. The daily request counter includes temporary questions too.
+
+The composer shows who pays and identifies higher-cost models. A new chat prefers an eligible standard model. If only higher-cost choices are available, choose explicitly. Confirm before first use of a personal or workspace key. A saved conversation with previous exchanges keeps its original connection. If its key rotates, review the replacement before continuing. If the connection becomes unavailable, start another chat to choose a different one.
 
 “Inspect jobs” opens the Jobs page for authorized accounts. Use the platform page to review schedules and perform permitted actions. The workspace assistant has no job tool or action approval endpoint.

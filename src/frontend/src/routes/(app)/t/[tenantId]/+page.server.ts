@@ -71,9 +71,12 @@ export const load: PageServerLoad = async ({
 			!(
 				policy.revision === '00000000-0000-0000-0000-000000000000' || isWorkspaceId(policy.revision)
 			) ||
-			![policy.isEnabled, policy.historyEnabled, policy.personalKeysEnabled].every(
-				(flag) => typeof flag === 'boolean'
-			) ||
+			![
+				policy.isEnabled,
+				policy.historyEnabled,
+				policy.deploymentHistoryEnabled,
+				policy.personalKeysEnabled
+			].every((flag) => typeof flag === 'boolean') ||
 			![policy.workspaceCeiling, policy.memberCeiling].every(
 				(n) => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000
 			) ||

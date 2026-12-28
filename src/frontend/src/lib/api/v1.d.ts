@@ -2552,6 +2552,8 @@ export interface components {
 			 * @description Maximum daily per-account budget after platform restrictions.
 			 */
 			memberCeiling: number;
+			/** @description Deployment opt-in for saved chats, independent of workspace policy and member grants. */
+			deploymentHistoryEnabled: boolean;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {

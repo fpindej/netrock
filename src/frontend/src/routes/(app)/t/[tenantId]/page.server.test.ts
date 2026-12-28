@@ -434,6 +434,7 @@ const policy = {
 	isEnabled: true,
 	personalKeysEnabled: false,
 	historyEnabled: true,
+	deploymentHistoryEnabled: false,
 	workspaceCeiling: 250,
 	memberCeiling: 20,
 	workspaceLimit: null,
@@ -479,7 +480,8 @@ it.each([
 	{ workspaceLimit: undefined },
 	{ workspaceCeiling: null },
 	{ memberCeiling: -1 },
-	{ isEnabled: null }
+	{ isEnabled: null },
+	{ deploymentHistoryEnabled: undefined }
 ])('rejects a stale or malformed workspace policy %o', async (bad) => {
 	await expect(load(policyPage(Response.json({ ...policy, ...bad })).input)).rejects.toMatchObject({
 		status: 502

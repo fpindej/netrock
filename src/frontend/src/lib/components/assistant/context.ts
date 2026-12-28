@@ -1,6 +1,7 @@
 import { getContext, setContext } from 'svelte';
 
 interface Assistant {
+	readonly tenantId?: string;
 	readonly available: boolean;
 	readonly tabOpen: boolean;
 	readonly open: boolean;

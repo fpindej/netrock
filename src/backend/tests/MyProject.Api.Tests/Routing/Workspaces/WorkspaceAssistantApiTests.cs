@@ -14,12 +14,39 @@ using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
 using MyProject.WebApi.Features.Assistant.Dtos;
+using MyProject.WebApi.Features.Workspaces.Dtos.AssistantPolicy;
 
 namespace MyProject.Api.Tests.Routing.Workspaces;
 
 /// <summary>Signed requests under PostgreSQL row security, with a fake provider and no real credentials.</summary>
 public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory) : IClassFixture<WorkspaceAdmissionFactory>
 {
+    [PostgresFact]
+    public async Task OwnerPolicy_PreservesLocalHistoryPreferenceAcrossDeploymentSwitches()
+    {
+        var user = await factory.CreateAccountAsync();
+        var workspace = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var member = await factory.JoinAsync(workspace.TenantId, user.UserId);
+        await factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == member).IsOwner = true);
+        var path = $"/api/v1/t/{workspace.TenantId}/assistant/policy";
+
+        foreach (var enabled in new[] { false, true })
+        {
+            await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                services.AddSingleton<IOptions<AssistantHistoryOptions>>(Options.Create(new AssistantHistoryOptions { Enabled = enabled }))));
+            using var client = host.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", user.Token);
+            var policy = await client.GetFromJsonAsync<AssistantWorkspacePolicyResponse>(path);
+            Assert.True(policy!.HistoryEnabled);
+            Assert.Equal(enabled, policy.DeploymentHistoryEnabled);
+            var update = new UpdateAssistantWorkspacePolicyRequest(member, policy.Revision, true, false, true, null, null);
+            using var response = await client.PutAsJsonAsync(path, update);
+            var saved = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<AssistantWorkspacePolicyResponse>();
+            Assert.True(saved!.HistoryEnabled);
+            Assert.Equal(enabled, saved.DeploymentHistoryEnabled);
+        }
+    }
+
     [PostgresFact]
     public async Task WorkspaceAssistant_RequiresLiveGrantAndOriginalTab_ReservesOnlyTheSelectedWorkspace()
     {

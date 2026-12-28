@@ -116,9 +116,21 @@
 						<Label class="grow cursor-pointer leading-5" for="workspace-history">
 							{m.workspace_policy_history()}
 						</Label>
-						<Switch id="workspace-history" bind:checked={history} disabled={pending} />
+						<Switch
+							id="workspace-history"
+							aria-describedby="history-policy"
+							bind:checked={history}
+							disabled={pending}
+						/>
 					</div>
 				</div>
+				<p id="history-policy" class="mt-3 text-sm text-muted-foreground" aria-live="polite">
+					{!policy.deploymentHistoryEnabled
+						? m.workspace_history_deployment()
+						: policy.historyEnabled
+							? m.workspace_history_enabled()
+							: m.workspace_history_disabled()}
+				</p>
 				<p class="mt-3 text-sm text-muted-foreground">{m.workspace_policy_off()}</p>
 			</Card.Content>
 		</Card.Root>

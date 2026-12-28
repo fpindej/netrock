@@ -38,8 +38,8 @@
 	let invalidated = $state.raw<WorkspaceAccess>();
 	let unavailable = $derived(!!snapshot && snapshot === invalidated);
 	let workspace = $derived(unavailable ? undefined : snapshot);
-	// A tab preference can supply navigation only. Page actions and the assistant use
-	// the explicit route's workspace, never the remembered one.
+	// A tab preference can supply navigation only. Only the assistant host can
+	// carry a live, explicitly opened chat across account pages.
 	// Kit replaces params and layout data during global navigation. Derive primitive
 	// identities first so equivalent responses cannot tear down an active check.
 	const accountId = $derived(data.user.id);
@@ -184,12 +184,15 @@
 		available={!!status}
 		{status}
 		tenantId={workspace?.tenantId}
+		destinations={data.destinations}
+		navigation={remembered?.access}
+		excluded={remembered?.excluded}
 		{workspaceLabel}
 	>
-		{#snippet shell(panel)}
+		{#snippet shell(panel, resume)}
 			<CommandPalette user={data.user} workspace={navigation} {workspaceLabel} />
 
-			<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-hidden">
+			<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-clip">
 				<AppSidebar user={data.user} workspace={navigation} {workspaceLabel} {destinations} />
 				<Sidebar.Inset class="min-w-0">
 					<Header user={data.user} {workspaceLabel} tenantId={navigation?.tenantId} />
@@ -223,6 +226,7 @@
 						{/key}
 						{@render panel()}
 					</div>
+					{@render resume()}
 				</Sidebar.Inset>
 			</Sidebar.Provider>
 		{/snippet}
