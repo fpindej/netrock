@@ -1,9 +1,39 @@
-import type { Page } from '@playwright/test';
+import type { ConsoleMessage, Locator, Page, Request } from '@playwright/test';
 import { checkAccessibility } from './support/accessibility.ts';
 import { Accounts } from './support/accounts.ts';
 import { environment } from './support/environment.ts';
 import { openPage, signIn } from './support/session.ts';
 import { expect, test } from './support/test.ts';
+
+// Catch both document requests and SvelteKit data requests before activation.
+async function checkIntent(page: Page, link: Locator) {
+	const requests: string[] = [];
+	const warnings: string[] = [];
+	const record = (request: Request) => {
+		if (new URL(request.url()).pathname.includes('/t/')) requests.push(request.url());
+	};
+	const warn = (message: ConsoleMessage) => {
+		if (message.text().includes('preload-data')) warnings.push(message.text());
+	};
+	page.on('request', record);
+	page.on('console', warn);
+	try {
+		await expect(link).toHaveAttribute('data-sveltekit-preload-data', 'false');
+		await link.hover();
+		await link.dispatchEvent('touchstart', { touches: [] });
+		await page.evaluate(
+			() =>
+				new Promise<void>((done) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => done()))
+				)
+		);
+		expect(requests).toEqual([]);
+		expect(warnings).toEqual([]);
+	} finally {
+		page.off('request', record);
+		page.off('console', warn);
+	}
+}
 
 async function readMembershipId(page: Page) {
 	const id = await page
@@ -45,7 +75,9 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await recipient.getByRole('button', { name: 'Review offer' }).click();
 			await checkAccessibility(recipient, 'first owner confirmation');
 			await recipient.getByRole('button', { name: 'Accept ownership' }).click();
-			await recipient.getByRole('link', { name: 'Workspace', exact: true }).click();
+			const first = recipient.getByRole('link', { name: 'Workspace', exact: true });
+			await checkIntent(recipient, first);
+			await first.press('Enter');
 			await expect(recipient).toHaveURL(/\/t\/[\da-f-]{36}$/);
 			await checkAccessibility(recipient, 'owner overview');
 			const membershipId = await readMembershipId(recipient);
@@ -91,7 +123,9 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await second.getByRole('button', { name: 'Review offer' }).click();
 			await second.getByRole('button', { name: 'Accept ownership' }).click();
 			await second.getByRole('button', { name: 'Workspaces', exact: true }).click();
-			await second.getByRole('menuitem', { name: 'Orchard' }).click();
+			const target = second.getByRole('menuitem', { name: 'Orchard' });
+			await checkIntent(second, target);
+			await target.click();
 			await expect(second.getByRole('heading', { name: 'Orchard' })).toBeVisible();
 			const orchard = second.url();
 			await recipient.getByRole('link', { name: 'Overview', exact: true }).click();
@@ -187,6 +221,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await expect(operator.getByRole('link', { name: 'Orchard', exact: true })).toBeVisible();
 			await openPage(operator, '/admin/workspaces');
 			await expect(open).toHaveCount(1);
+			await checkIntent(operator, open);
 			await open.click();
 			await expect(operator).toHaveURL(orchard);
 			const operatorId = await readMembershipId(operator);

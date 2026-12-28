@@ -107,7 +107,7 @@
 									class={buttonVariants({ variant: 'outline' })}
 									href={resolve(`t/${entry.id}`)}
 									data-sveltekit-reload
-									data-sveltekit-preload-data="off"
+									data-sveltekit-preload-data="false"
 								>
 									{m.workspace_catalog_open()}
 								</a>

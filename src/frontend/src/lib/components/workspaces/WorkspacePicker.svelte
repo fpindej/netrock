@@ -36,7 +36,7 @@
 					{...props}
 					href={resolve(`t/${only.tenantId}`)}
 					data-sveltekit-reload
-					data-sveltekit-preload-data="off"
+					data-sveltekit-preload-data="false"
 					aria-current={current ? 'page' : undefined}
 				>
 					<Building2 aria-hidden="true" /><span>{only.name}</span>
@@ -76,7 +76,7 @@
 								{...props}
 								href={resolve(`t/${destination.tenantId}`)}
 								data-sveltekit-reload
-								data-sveltekit-preload-data="off"
+								data-sveltekit-preload-data="false"
 								aria-current={active ? 'page' : undefined}
 							>
 								<span class="min-w-0 flex-1 wrap-anywhere">
