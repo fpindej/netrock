@@ -26,6 +26,10 @@ Synthetic fixtures show [the owner view](assets/2026-12-28-workspace-navigation/
 
 The directory explains [who can transfer ownership](assets/2026-12-28-workspace-navigation/workspace-ownership-1440.png) in one disclosure, also [in Czech on mobile](assets/2026-12-28-workspace-navigation/workspace-ownership-320.png). It never derives eligibility from the lifecycle badge. At 375 px the Roles link closes the drawer and focuses the card, including a second visit to the same fragment.
 
+## Workspace header
+
+The brand and picker share one control in the [mobile drawer](assets/2026-12-28-workspace-navigation/workspace-header-320.png) and [collapsed rail](assets/2026-12-28-workspace-navigation/workspace-header-rail.png). Small lists use a menu. With more than eight memberships, the drawer closes before the [searchable list](assets/2026-12-28-workspace-navigation/workspace-filter-320.png) receives focus. A single membership remains reachable directly from account pages.
+
 ## Keeping a workspace selected
 
 An explicit workspace URL takes priority. A tab stores only a versioned account, workspace and membership identifier in session storage. The server verifies all three before the shell shows local links on account or platform pages. Sign-out, account changes, denied access and a replaced membership clear the selection. A failed check hides the tools and leaves global pages usable. The remembered selection never supplies a request scope or a chat session. The account landing page still contains invitations and ownership offers.

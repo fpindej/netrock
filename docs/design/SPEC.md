@@ -51,6 +51,7 @@ Count active failed and retrying jobs separately from paused jobs. Link a single
 
 ## Sidebar
 
+- Combine the brand and workspace selector into one header control before search. Keep the mark in the collapsed rail. Show the app name above the selected workspace. Drop an exact app prefix only when the short name is unique. Keep full names in the menu and accessible label. Offer a filter for more than eight destinations and a direct link for a single membership with no other choices.
 - On workspace pages put the selected workspace and local links first. Keep a single active destination, including filtered activity, paged members and the roles anchor. Separate Account and Platform with the usual hairlines. Show the workspace name in the mobile bar. The rail, drawer and command palette use the same local destinations.
 - Keep the selected workspace on account and platform pages in this tab. The mobile bar identifies the application on those pages. In the sidebar and command palette, label Home as Account overview (Přehled účtu) while a workspace is selected. Leave invitations and ownership offers on that page.
 - Start Overview with a useful action. Owners can manage members and roles. Keep grouped permissions under View my access and put copyable identifiers in Technical details. Never infer a member’s role from the permissions they hold.
