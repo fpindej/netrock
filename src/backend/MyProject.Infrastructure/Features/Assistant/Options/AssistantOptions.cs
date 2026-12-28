@@ -64,6 +64,9 @@ public sealed class AssistantOptions : IValidatableObject
     internal int WorkspaceCeiling(int deploymentLimit, bool multiple) =>
         Math.Min(deploymentLimit, WorkspaceDailyLimit ?? (multiple ? (deploymentLimit + 1) / 2 : deploymentLimit));
 
+    /// <summary>Server opt-in to storing and using workspace-owned credentials at approved destinations.</summary>
+    public bool AllowWorkspaceKeys { get; init; }
+
     /// <summary>Permit shared billing for tiered models in multi-workspace mode. Member grants still apply.</summary>
     public bool AllowSharedTieredModels { get; init; }
 

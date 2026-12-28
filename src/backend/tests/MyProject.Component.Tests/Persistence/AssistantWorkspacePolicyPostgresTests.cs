@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Cryptography;
 using MyProject.Application.Features.Assistant;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
@@ -368,7 +369,8 @@ public sealed class AssistantWorkspacePolicyPostgresTests
             FrozenSet<Guid>.Empty, FrozenSet<string>.Empty)
         { Multiple = true });
         return new AssistantWorkspacePolicyService(db, _clock, admission,
-            new HttpContextAccessor { HttpContext = http }, Microsoft.Extensions.Options.Options.Create(new AssistantOptions()));
+            new HttpContextAccessor { HttpContext = http }, Microsoft.Extensions.Options.Options.Create(new AssistantOptions()),
+            new AssistantWorkspaceKeyCodec(Substitute.For<ISecretEncryptionService>()));
     }
 
     /// <summary>A: owned by the owner, with a plain member. B: owned by the plain member only.</summary>
