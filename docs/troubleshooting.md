@@ -241,6 +241,17 @@ The script builds the API test project and exports the OpenAPI spec from its in-
 
 ## Auth and Sessions
 
+### Safari stays on the local sign-in page
+
+Some browsers reject secure session cookies on plain HTTP, even on localhost. Leave the local frontend running and start the optional HTTPS listener from the repository root in another terminal. Use your actual HTTP frontend port.
+
+```sh
+dotnet dev-certs https --check --trust
+dotnet run --file src/frontend/scripts/localhost-https.cs -- 13000
+```
+
+If the first command reports no trusted development certificate, run `dotnet dev-certs https --trust` before starting the listener. Open the printed HTTPS address (frontend port plus 13, here `https://localhost:13013/login`) and use it throughout the session. Stop the listener with Ctrl+C. This only forwards local browser traffic to the running frontend. It leaves generated email links and OAuth redirect settings unchanged.
+
 ### 401 after logging in successfully
 
 A `401` with ProblemDetails `code: auth_not_authenticated`.
