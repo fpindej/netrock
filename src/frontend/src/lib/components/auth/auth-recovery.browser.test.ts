@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import { goto, refreshAll } from '$app/navigation';
+import { page as appPage } from '$app/state';
+import { toast } from '#lib/components/ui/sonner';
 import { healthState } from '#lib/state';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
@@ -19,6 +21,7 @@ afterEach(() => {
 	healthState.checked = false;
 	healthState.online = false;
 	post.mockReset();
+	appPage.data.user = null;
 	vi.mocked(refreshAll).mockReset();
 	vi.mocked(goto).mockReset();
 	overwriteGetLocale(original);
@@ -26,6 +29,7 @@ afterEach(() => {
 });
 
 it('keeps sign-in visible until the session refresh finishes', async () => {
+	const success = vi.spyOn(toast, 'success').mockReturnValue(1);
 	const refresh = Promise.withResolvers<void>();
 	vi.mocked(refreshAll).mockReturnValueOnce(refresh.promise);
 	post.mockResolvedValueOnce({ data: {}, response: new Response() });
@@ -42,11 +46,36 @@ it('keeps sign-in visible until the session refresh finishes', async () => {
 			expect(getComputedStyle(node).opacity).not.toBe('0');
 			expect(getComputedStyle(node).animationName).toBe('none');
 		}
+		expect(success).not.toHaveBeenCalled();
+		appPage.data.user = MOCK_USER;
 	} finally {
 		refresh.resolve();
 	}
-	await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/dashboard'));
+	await vi.waitFor(() => expect(success).toHaveBeenCalledWith(m.auth_login_success()));
+	expect(goto).not.toHaveBeenCalled();
 });
+
+it.each(['http:', 'https:'])(
+	'explains a missing session on %s after accepting credentials',
+	async (protocol) => {
+		const success = vi.spyOn(toast, 'success').mockReturnValue(1);
+		post.mockResolvedValueOnce({ data: {}, response: new Response() });
+		vi.spyOn(appPage.url, 'protocol', 'get').mockReturnValue(protocol);
+		const screen = await render(Recovery, {});
+		await screen.getByLabelText(m.auth_login_email()).fill('ada@example.com');
+		const password = screen.getByLabelText(m.auth_login_password(), { exact: true });
+		await password.fill('Sample12345');
+		await screen.getByRole('button', { name: m.auth_login_submit(), exact: true }).click();
+		await expect
+			.element(screen.getByRole('alert'))
+			.toHaveTextContent(
+				protocol === 'http:' ? m.auth_login_sessionHttp() : m.auth_login_sessionMissing()
+			);
+		await expect.element(password).toHaveValue('');
+		expect(success).not.toHaveBeenCalled();
+		expect(goto).not.toHaveBeenCalled();
+	}
+);
 
 it('lets the user correct a rejected sign-in without reloading the page', async () => {
 	post.mockResolvedValueOnce({ response: new Response(null, { status: 401 }) });

@@ -2,7 +2,8 @@
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { cn } from '#lib/utils';
 	import { createShake, createCooldown, healthState } from '#lib/state';
-	import { goto, refreshAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
 	import { Button } from '#lib/components/ui/button';
@@ -31,6 +32,7 @@
 
 	let challengeToken = $state('');
 	let requiresTwoFactor = $state(false);
+	let sessionError = $state('');
 
 	let isApiOnline = $derived(!healthState.checked || healthState.online);
 
@@ -42,6 +44,7 @@
 			// The API owns this submission. Avoid a second form reset and page refresh.
 			cancel();
 			if (!isApiOnline || cooldown.active) return;
+			sessionError = '';
 
 			try {
 				const {
@@ -94,9 +97,17 @@
 	});
 
 	async function completeLogin() {
-		toast.success(m.auth_login_success());
+		// The login page's server load redirects once the browser returns the session cookies.
 		await refreshAll();
-		await goto(resolve(routes.dashboard));
+		if (page.data.user) {
+			toast.success(m.auth_login_success());
+			return;
+		}
+
+		handleTwoFactorBack();
+		$formData.password = '';
+		sessionError =
+			page.url.protocol === 'http:' ? m.auth_login_sessionHttp() : m.auth_login_sessionMissing();
 	}
 
 	function handleTwoFactorBack() {
@@ -186,6 +197,10 @@
 						</Label>
 					</div>
 				</div>
+
+				{#if sessionError}
+					<p role="alert" class="text-sm text-destructive">{sessionError}</p>
+				{/if}
 
 				<Button
 					type="submit"
