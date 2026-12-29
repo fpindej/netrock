@@ -55,9 +55,12 @@ it('keeps sign-in visible until the session refresh finishes', async () => {
 	expect(goto).not.toHaveBeenCalled();
 });
 
-it.each(['http:', 'https:'])(
+it.each([
+	['http:', m.auth_login_sessionHttp],
+	['https:', m.auth_login_sessionMissing]
+] as const)(
 	'explains a missing session on %s after accepting credentials',
-	async (protocol) => {
+	async (protocol, message) => {
 		const success = vi.spyOn(toast, 'success').mockReturnValue(1);
 		post.mockResolvedValueOnce({ data: {}, response: new Response() });
 		vi.spyOn(appPage.url, 'protocol', 'get').mockReturnValue(protocol);
@@ -66,16 +69,35 @@ it.each(['http:', 'https:'])(
 		const password = screen.getByLabelText(m.auth_login_password(), { exact: true });
 		await password.fill('Sample12345');
 		await screen.getByRole('button', { name: m.auth_login_submit(), exact: true }).click();
-		await expect
-			.element(screen.getByRole('alert'))
-			.toHaveTextContent(
-				protocol === 'http:' ? m.auth_login_sessionHttp() : m.auth_login_sessionMissing()
-			);
+		await expect.element(screen.getByRole('alert')).toHaveTextContent(message());
 		await expect.element(password).toHaveValue('');
 		expect(success).not.toHaveBeenCalled();
 		expect(goto).not.toHaveBeenCalled();
 	}
 );
+
+it('returns to password sign-in when a successful two-factor challenge leaves no session', async () => {
+	const success = vi.spyOn(toast, 'success').mockReturnValue(1);
+	post
+		.mockResolvedValueOnce({
+			data: { requiresTwoFactor: true, challengeToken: 'challenge' },
+			response: new Response()
+		})
+		.mockResolvedValueOnce({ response: new Response() });
+	const screen = await render(Recovery, {});
+	await screen.getByLabelText(m.auth_login_email()).fill('ada@example.com');
+	const password = screen.getByLabelText(m.auth_login_password(), { exact: true });
+	await password.fill('Sample12345');
+	await screen.getByRole('button', { name: m.auth_login_submit(), exact: true }).click();
+	const code = screen.getByLabelText(m.auth_twoFactor_codeLabel());
+	await code.fill('123456');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.auth_login_sessionHttp());
+	await expect.element(code).not.toBeInTheDocument();
+	await expect.element(password).toHaveValue('');
+	await expect.element(screen.getByLabelText(m.auth_login_email())).toHaveValue('ada@example.com');
+	expect(refreshAll).toHaveBeenCalledOnce();
+	expect(success).not.toHaveBeenCalled();
+});
 
 it('lets the user correct a rejected sign-in without reloading the page', async () => {
 	post.mockResolvedValueOnce({ response: new Response(null, { status: 401 }) });
