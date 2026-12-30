@@ -75,7 +75,7 @@ function discard(pristine: Request): void {
  *   through unchanged.
  * - If refresh succeeds: replays the pristine clone for **every** HTTP method.
  *   This is safe because the challenge 401 is produced before the endpoint
- *   runs, so the original request had no side effects. The replay goes
+ *   changes anything, so the original request had no side effects. The replay goes
  *   straight to `fetch` (bypassing middleware), so it happens at most once
  *   per request - a second 401 is returned to the caller as-is.
  * - The replay never reuses the `Request` object that was already sent:

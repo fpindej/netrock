@@ -908,14 +908,16 @@ public class AuthenticationServiceTests : IDisposable
     public async Task Register_EmailTaken_AnswersLikeANewAccountAndEmailsTheOwner(params string[] errorCodes)
     {
         var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
-        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
+        var attemptedId = Guid.Empty;
+        _userManager.CreateAsync(Arg.Do<ApplicationUser>(user => attemptedId = user.Id), "Password1!")
             .Returns(IdentityResult.Failed([.. errorCodes.Select(code => new IdentityError { Code = code })]));
 
         var result = await _sut.Register(input);
 
         Assert.True(result.IsSuccess);
-        // Stored ids are version 7 GUIDs, so any other version would give the answer away
+        // The id a new account would have got: its version and embedded time must not give the answer away
         Assert.Equal(7, result.Value.Version);
+        Assert.Equal(attemptedId, result.Value);
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await AssertNoRegistrationSideEffectsAsync();
         await _templatedEmailSender.Received(1).SendSafeAsync(

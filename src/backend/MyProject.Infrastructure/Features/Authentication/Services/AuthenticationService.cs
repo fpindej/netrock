@@ -328,6 +328,9 @@ internal class AuthenticationService(
         var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
         var emailTaken = false;
+        // Chosen before anything depends on the email: version 7 ids carry their creation time, and one made later
+        // for a taken email would give the answer away
+        var userId = Guid.CreateVersion7(timeProvider.GetUtcNow());
         Result<ApplicationUser> creation;
         try
         {
@@ -347,6 +350,7 @@ internal class AuthenticationService(
 
                 var user = new ApplicationUser
                 {
+                    Id = userId,
                     UserName = input.Email,
                     Email = input.Email,
                     FirstName = input.FirstName,
@@ -363,7 +367,7 @@ internal class AuthenticationService(
 
                 if (!result.Succeeded)
                 {
-                    // Static client message prevents email enumeration; details stay server-side (codes only, no PII)
+                    // Static client message; details stay server-side (codes only, no PII)
                     logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
                         string.Join(", ", result.Errors.Select(e => e.Code)));
                     emailTaken = result.Errors.All(e =>
@@ -412,9 +416,9 @@ internal class AuthenticationService(
             if (emailTaken)
             {
                 // Answers like a new account, or the endpoint would tell who has one. Only the owner learns of it.
-                // The id belongs to nobody and has the same format as a stored one.
+                // The id belongs to nobody.
                 await SendAccountExistsEmailAsync(input.Email);
-                return Result<Guid>.Success(Guid.CreateVersion7(timeProvider.GetUtcNow()));
+                return Result<Guid>.Success(userId);
             }
 
             return Result<Guid>.Failure(creation.Error ?? ErrorMessages.Auth.RegistrationInvalid,
