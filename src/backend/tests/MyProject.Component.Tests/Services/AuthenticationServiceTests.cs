@@ -412,7 +412,7 @@ public class AuthenticationServiceTests : IDisposable
 
         await (action switch
         {
-            AuditActions.Logout => _sut.Logout(request.Token),
+            AuditActions.Logout => _sut.Logout(cancellationToken: request.Token),
             AuditActions.PasswordChange =>
                 _sut.ChangePasswordAsync(new ChangePasswordInput("OldPass1!", "NewPass1!"), request.Token),
             _ => _sut.ResetPasswordAsync(new ResetPasswordInput(rawToken, "NewPass1!"), request.Token)
@@ -901,59 +901,49 @@ public class AuthenticationServiceTests : IDisposable
             ct: Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Register_DuplicateEmail_ReturnsGenericFailureWithoutIdentityDetails()
+    [Theory]
+    [InlineData("DuplicateEmail")]
+    [InlineData("DuplicateUserName")]
+    [InlineData("DuplicateUserName", "DuplicateEmail")]
+    public async Task Register_EmailTaken_AnswersLikeANewAccountAndEmailsTheOwner(params string[] errorCodes)
     {
         var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
-            .Returns(IdentityResult.Failed(new IdentityError
-            {
-                Code = "DuplicateEmail",
-                Description = "Email 'test@example.com' is already taken."
-            }));
+            .Returns(IdentityResult.Failed([.. errorCodes.Select(code => new IdentityError { Code = code })]));
 
         var result = await _sut.Register(input);
 
-        Assert.True(result.IsFailure);
-        // Static error prevents email enumeration - Identity descriptions must never reach the client
-        Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, result.Error);
-        Assert.DoesNotContain("test@example.com", result.Error?.Message);
-        Assert.DoesNotContain("already taken", result.Error?.Message);
+        Assert.True(result.IsSuccess);
+        // Stored ids are version 7 GUIDs, so any other version would give the answer away
+        Assert.Equal(7, result.Value.Version);
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await AssertNoRegistrationSideEffectsAsync();
+        await _templatedEmailSender.Received(1).SendSafeAsync(
+            EmailTemplateNames.AccountExists,
+            new AccountExistsModel("https://test.example.com/login", "https://test.example.com/forgot-password"),
+            "test@example.com", CancellationToken.None);
     }
 
     [Fact]
-    public async Task Register_DuplicatePhone_ReturnsGenericRegistrationInvalid()
+    public async Task Register_EmailTakenAndAnotherError_ReturnsGenericFailureWithoutIdentityDetails()
     {
-        _dbContext.Users.Add(new ApplicationUser
-        {
-            Id = Guid.NewGuid(),
-            UserName = "existing@example.com",
-            PhoneNumber = "+420123456789"
-        });
-        await _dbContext.SaveChangesAsync();
-
-        _userManager.Users.Returns(_dbContext.Users);
-
-        var input = new RegisterInput("test@example.com", "Password1!", null, null, "+420123456789");
+        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
+            .Returns(IdentityResult.Failed(
+                new IdentityError { Code = "DuplicateEmail", Description = "Email 'test@example.com' is already taken." },
+                new IdentityError { Code = "InvalidUserName" }));
 
         var result = await _sut.Register(input);
 
-        Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, result.Error);
-        Assert.Equal(ErrorType.Validation, result.ErrorType);
-        // A dummy hash stands in for the password hashing of a real creation attempt
-        Assert.Single(_passwordHasher.VerifiedHashes);
-        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        Assert.DoesNotContain("test@example.com", result.Error?.Message);
         await _templatedEmailSender.DidNotReceive().SendSafeAsync(
-            Arg.Any<string>(), Arg.Any<VerifyEmailModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+            Arg.Any<string>(), Arg.Any<AccountExistsModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Register_NormalizesPhoneNumber()
     {
-        // Users queryable needed for phone uniqueness check
-        _userManager.Users.Returns(_dbContext.Users);
-
         var input = new RegisterInput("test@example.com", "Password1!", null, null, "+420 123 456 789");
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
             .Returns(callInfo =>
@@ -974,7 +964,7 @@ public class AuthenticationServiceTests : IDisposable
     {
         var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
-            .Returns(IdentityResult.Failed(new IdentityError { Code = "DuplicateEmail" }));
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "InvalidEmail" }));
 
         var result = await _sut.Register(input);
 
@@ -1496,13 +1486,84 @@ public class AuthenticationServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
         _userContext.UserId.Returns((Guid?)null);
 
-        await _sut.Logout();
+        var result = await _sut.Logout();
 
+        Assert.Equal(ErrorMessages.Auth.NotAuthenticated, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
         _cookieService.Received(1).DeleteCookie(CookieNames.AccessToken);
         _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
         var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
         Assert.Equal("original-stamp", stored.SecurityStamp);
         await _hybridCache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Logout_RefreshTokenOnly_RevokesTheSession(bool alreadyRotated)
+    {
+        var userId = await SeedLogoutTokenAsync(isUsed: alreadyRotated);
+
+        var result = await _sut.Logout("logout-token");
+
+        Assert.True(result.IsSuccess);
+        Assert.True((await _dbContext.RefreshTokens.AsNoTracking().SingleAsync()).IsInvalidated);
+        Assert.NotEqual("original-stamp", (await _dbContext.Users.AsNoTracking().SingleAsync()).SecurityStamp);
+        _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.Logout, userId);
+    }
+
+    [Theory]
+    [InlineData("unknown-token", false, false, false)]
+    [InlineData("logout-token", true, false, false)]
+    [InlineData("logout-token", false, true, false)]
+    [InlineData("logout-token", false, false, true)]
+    public async Task Logout_InvalidRefreshToken_FailsAndClearsCookies(string token, bool isInvalidated, bool isExpired,
+        bool isSessionRevoked)
+    {
+        await SeedLogoutTokenAsync(isInvalidated: isInvalidated, isExpired: isExpired, isSessionRevoked: isSessionRevoked);
+
+        var result = await _sut.Logout(token);
+
+        Assert.Equal(ErrorMessages.Auth.NotAuthenticated, result.Error);
+        Assert.Equal("original-stamp", (await _dbContext.Users.AsNoTracking().SingleAsync()).SecurityStamp);
+        _cookieService.Received(1).DeleteCookie(CookieNames.AccessToken);
+        _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
+    }
+
+    /// <summary>Seeds a user with the refresh token <c>logout-token</c>, while the caller is not authenticated.</summary>
+    private async Task<Guid> SeedLogoutTokenAsync(
+        bool isUsed = false, bool isInvalidated = false, bool isExpired = false, bool isSessionRevoked = false)
+    {
+        var user = CreateTestUser(Guid.NewGuid());
+        user.SecurityStamp = "original-stamp";
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var token = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            Token = HashHelper.Sha256("logout-token"),
+            UserId = user.Id,
+            SessionId = Guid.NewGuid(),
+            CreatedAt = utcNow.AddDays(-2),
+            ExpiredAt = isExpired ? utcNow.AddSeconds(-1) : utcNow.AddDays(1),
+            IsUsed = isUsed,
+            IsInvalidated = isInvalidated
+        };
+        var session = new UserSession
+        {
+            Id = token.SessionId!.Value,
+            UserId = user.Id,
+            CreatedAt = token.CreatedAt,
+            ExpiresAt = token.ExpiredAt,
+            IsPersistent = token.IsPersistent,
+            RevokedAt = isSessionRevoked ? utcNow : null
+        };
+        _dbContext.Users.Add(user);
+        _dbContext.Set<UserSession>().Add(session);
+        _dbContext.RefreshTokens.Add(token);
+        await _dbContext.SaveChangesAsync();
+        _userContext.UserId.Returns((Guid?)null);
+        return user.Id;
     }
 
     #endregion

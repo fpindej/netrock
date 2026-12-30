@@ -115,6 +115,31 @@ public class AuthenticationServiceRegisterPostgresTests
         await AssertSingleRegistrationAsync(database, result.Value);
     }
 
+    [PostgresFact]
+    public async Task Register_SameEmailRegisteredMeanwhile_AnswersLikeANewAccount()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var otherId = Guid.Empty;
+        var registerMeanwhile = new RunOnceBeforeSaveInterceptor(
+            pending => pending.ChangeTracker.Entries<ApplicationUser>().Any(), async () =>
+            {
+                await using var otherContext = database.CreateContext();
+                using var otherUserManager = new ScriptedUserManager(otherContext);
+                otherId = (await CreateService(otherUserManager, otherContext).Register(CreateInput())).Value;
+            });
+        await using var context = database.CreateContext(registerMeanwhile);
+        using var userManager = new ScriptedUserManager(context);
+
+        var result = await CreateService(userManager, context).Register(CreateInput());
+
+        Assert.True(registerMeanwhile.Ran);
+        Assert.True(result.IsSuccess);
+        Assert.NotEqual(otherId, result.Value);
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.AccountExists,
+            Arg.Any<AccountExistsModel>(), Email, CancellationToken.None);
+        await AssertSingleRegistrationAsync(database, otherId);
+    }
+
     private static RegisterInput CreateInput() => new(Email, Password, "Jane", "Doe", null);
 
     private AuthenticationService CreateService(UserManager<ApplicationUser> userManager, MyProjectDbContext context)

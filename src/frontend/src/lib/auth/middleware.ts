@@ -9,7 +9,8 @@ const REFRESH_PATHNAME = '/api/auth/refresh' satisfies keyof paths;
  * ProblemDetails `code` values that mean "the caller has no valid access token".
  *
  * - `auth_not_authenticated` - emitted by the backend's authorization challenge
- *   (`ProblemDetailsAuthorizationHandler`) before the endpoint runs.
+ *   (`ProblemDetailsAuthorizationHandler`) before the endpoint runs. Logout
+ *   returns it from the endpoint, without side effects beyond cleared cookies.
  *
  * Deny by default: only these 401s trigger a refresh and replay. Business 401s
  * (wrong password, wrong 2FA code, refresh token missing/expired, locked

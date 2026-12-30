@@ -7,6 +7,14 @@ namespace MyProject.Application.Features.Email.Models;
 public record VerifyEmailModel(string VerifyUrl);
 
 /// <summary>
+/// Model for the account-exists template, sent when somebody tries to register an email that already has an account.
+/// Exposed as <c>login_url</c> and <c>forgot_password_url</c> in Liquid.
+/// </summary>
+/// <param name="LoginUrl">The URL of the sign-in page.</param>
+/// <param name="ForgotPasswordUrl">The URL of the forgot-password page.</param>
+public record AccountExistsModel(string LoginUrl, string ForgotPasswordUrl);
+
+/// <summary>
 /// Model for the reset-password template. Exposed as <c>reset_url</c> and <c>expiration</c> in Liquid.
 /// </summary>
 /// <param name="ResetUrl">The password reset URL.</param>

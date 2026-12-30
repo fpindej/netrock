@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Cookies.Constants;
@@ -7,6 +6,7 @@ using MyProject.Application.Features.Captcha;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 using MyProject.WebApi.Features.Authentication.Dtos.Login;
+using MyProject.WebApi.Features.Authentication.Dtos.Logout;
 using MyProject.WebApi.Features.Authentication.Dtos.Register;
 using MyProject.WebApi.Shared;
 
@@ -21,7 +21,8 @@ namespace MyProject.WebApi.Features.Authentication;
 [Tags("Auth")]
 public class AuthController(
     IAuthenticationService authenticationService,
-    ICaptchaService captchaService) : ControllerBase
+    ICaptchaService captchaService,
+    TimeProvider timeProvider) : ControllerBase
 {
     /// <summary>
     /// Authenticates a user and returns JWT tokens or a 2FA challenge.
@@ -109,26 +110,46 @@ public class AuthController(
     /// Logs out the current user.
     /// </summary>
     /// <remarks>
-    /// Logs out the current user by revoking refresh tokens and clearing authentication cookies.
+    /// Revokes every session of the user and clears the authentication cookies. A valid access token identifies the
+    /// user. Without one, for example after it expired, the refresh token does: it is read from the request body, or
+    /// from the cookie for web clients.
     /// </remarks>
     /// <response code="204">Signed out: every refresh token of the user is revoked and the authentication cookies are cleared</response>
-    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    [Authorize]
-    [RequestScope(RequestScopeKind.Account)]
+    /// <response code="400">If validation fails (validation_failed)</response>
+    /// <response code="401">If there is neither a valid access token nor a valid refresh token (auth_not_authenticated); the authentication cookies are cleared anyway</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("logout")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult> Logout(CancellationToken cancellationToken)
+    public async Task<ActionResult> Logout([FromBody] LogoutRequest? request, CancellationToken cancellationToken)
     {
-        await authenticationService.Logout(cancellationToken);
+        var refreshToken = request?.RefreshToken;
+        if (string.IsNullOrEmpty(refreshToken))
+        {
+            Request.Cookies.TryGetValue(CookieNames.RefreshToken, out refreshToken);
+        }
+
+        var result = await authenticationService.Logout(refreshToken, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
         return NoContent();
     }
 
     /// <summary>
     /// Registers a new user account.
     /// </summary>
-    /// <response code="201">Account created: the body carries the new user's ID. No Location header is sent, because the account has no anonymously readable endpoint: sign in and use GET /api/users/me</response>
-    /// <response code="400">If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the account cannot be created, also when the email or phone number is taken (auth_registration_invalid), or initial workspace enrollment failed, in which case no account is created (auth_register_role_assign_failed)</response>
+    /// <remarks>
+    /// The answer does not tell whether the email is already used, to prevent user enumeration.
+    /// An email that already has an account gets the same 201 with an ID that belongs to nobody: the existing account
+    /// does not change and its owner is emailed. Phone numbers are not unique.
+    /// </remarks>
+    /// <response code="201">Registration accepted: the body carries the new user's ID (see the description for an email that is already used). No Location header is sent, because the account has no anonymously readable endpoint: sign in and use GET /api/users/me</response>
+    /// <response code="400">If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the account cannot be created (auth_registration_invalid), or initial workspace enrollment failed, in which case no account is created (auth_register_role_assign_failed)</response>
     [RequestScope(RequestScopeKind.Public)]
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitPolicies.Registration)]
@@ -141,7 +162,8 @@ public class AuthController(
             return ProblemFactory.Create(ErrorMessages.Auth.CaptchaInvalid, ErrorType.Validation);
         }
 
-        var result = await authenticationService.Register(request.ToRegisterInput(), cancellationToken);
+        var result = await ResponseTimeFloor.RunAsync(timeProvider,
+            () => authenticationService.Register(request.ToRegisterInput(), cancellationToken));
 
         if (!result.IsSuccess)
         {

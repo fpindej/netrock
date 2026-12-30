@@ -33,6 +33,7 @@ internal class FluidEmailTemplateRenderer : IEmailTemplateRenderer
         typeof(AdminResetPasswordModel),
         typeof(InvitationModel),
         typeof(AdminDisableTwoFactorModel),
+        typeof(AccountExistsModel),
         typeof(AccountLockedModel),
         typeof(AdminLockAccountModel)
     ];

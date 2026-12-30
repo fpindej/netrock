@@ -159,7 +159,7 @@ async function listUsers() {
   return Object.fromEntries((r.json?.items ?? []).map((u) => [u.email, u.id]));
 }
 
-// Registration answers a duplicate with a generic auth_registration_invalid (no account
+// Registration answers a duplicate email like a new account (no account
 // enumeration), so existing users are skipped up front instead of being told apart afterwards.
 const existing = await listUsers();
 for (const u of fixture.users) {
