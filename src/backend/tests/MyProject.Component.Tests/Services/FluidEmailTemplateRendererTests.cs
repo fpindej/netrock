@@ -375,6 +375,25 @@ public class FluidEmailTemplateRendererTests
 
     #endregion
 
+    #region AccountExists
+
+    [Fact]
+    public void AccountExists_RendersSubjectAndUrls()
+    {
+        var model = new AccountExistsModel("https://example.com/login", "https://example.com/forgot-password");
+
+        var result = _sut.Render("account-exists", model);
+
+        Assert.Equal("You Already Have an Account", result.Subject);
+        Assert.Contains("href=\"https://example.com/login\"", result.HtmlBody);
+        Assert.Contains("href=\"https://example.com/forgot-password\"", result.HtmlBody);
+        Assert.NotNull(result.PlainTextBody);
+        Assert.Contains("https://example.com/login", result.PlainTextBody);
+        Assert.Contains("https://example.com/forgot-password", result.PlainTextBody);
+    }
+
+    #endregion
+
     #region AdminLockAccount
 
     [Fact]

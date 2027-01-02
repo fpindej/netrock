@@ -56,7 +56,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <param name="request">The profile update request</param>
     /// <returns>Updated user information</returns>
     /// <response code="200">Returns updated user information</response>
-    /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the phone number is used by another account (user_phone_number_taken), or the update failed (user_update_failed)</response>
+    /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), or the update failed (user_update_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
     [RequestScope(RequestScopeKind.Account)]
     [HttpPatch("me")]

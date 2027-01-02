@@ -9,7 +9,8 @@ const REFRESH_PATHNAME = '/api/auth/refresh' satisfies keyof paths;
  * ProblemDetails `code` values that mean "the caller has no valid access token".
  *
  * - `auth_not_authenticated` - emitted by the backend's authorization challenge
- *   (`ProblemDetailsAuthorizationHandler`) before the endpoint runs.
+ *   (`ProblemDetailsAuthorizationHandler`) before the endpoint runs. Logout
+ *   returns it from the endpoint, without side effects beyond cleared cookies.
  *
  * Deny by default: only these 401s trigger a refresh and replay. Business 401s
  * (wrong password, wrong 2FA code, refresh token missing/expired, locked
@@ -74,7 +75,7 @@ function discard(pristine: Request): void {
  *   through unchanged.
  * - If refresh succeeds: replays the pristine clone for **every** HTTP method.
  *   This is safe because the challenge 401 is produced before the endpoint
- *   runs, so the original request had no side effects. The replay goes
+ *   changes anything, so the original request had no side effects. The replay goes
  *   straight to `fetch` (bypassing middleware), so it happens at most once
  *   per request - a second 401 is returned to the caller as-is.
  * - The replay never reuses the `Request` object that was already sent:

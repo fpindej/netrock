@@ -9,7 +9,7 @@ namespace MyProject.WebApi.Features.Authentication.Dtos.Register;
 public class RegisterResponse
 {
     /// <summary>
-    /// The unique identifier of the newly created user.
+    /// The unique identifier of the newly created user, or one that belongs to nobody when the email already has an account.
     /// </summary>
     public Guid Id { get; [UsedImplicitly] init; }
 }

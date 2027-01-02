@@ -240,7 +240,7 @@ public class UserServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateProfile_DuplicatePhone_ReturnsFailure()
+    public async Task UpdateProfile_PhoneUsedByAnotherAccount_SavesItLikeAnyOther()
     {
         _dbContext.Users.Add(new ApplicationUser
         {
@@ -249,17 +249,18 @@ public class UserServiceTests : IDisposable
             PhoneNumber = "+420123456789"
         });
         await _dbContext.SaveChangesAsync();
-
+        var user = new ApplicationUser { Id = _userId, UserName = "test@example.com" };
         _userContext.UserId.Returns(_userId);
-        _userManager.FindByIdAsync(_userId.ToString())
-            .Returns(new ApplicationUser { Id = _userId, UserName = "test@example.com" });
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.Users.Returns(_dbContext.Users);
+        _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
 
         var result = await _sut.UpdateProfileAsync(
-            new UpdateProfileInput(null, null, "+420123456789", null));
+            new UpdateProfileInput(null, null, "+420 123 456 789", null));
 
-        Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.User.PhoneNumberTaken, result.Error);
+        // Refusing the number would tell the caller that somebody else uses it
+        Assert.True(result.IsSuccess);
+        Assert.Equal("+420123456789", result.Value.PhoneNumber);
     }
 
     [Fact]

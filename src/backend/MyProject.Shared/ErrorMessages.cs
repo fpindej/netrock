@@ -88,8 +88,8 @@ public static class ErrorMessages
         public static readonly Error CaptchaInvalid = new("auth_captcha_invalid", "CAPTCHA verification failed. Please try again.");
 
         /// <summary>
-        /// Registration rejected by ASP.NET Identity (password policy, duplicate email). The message is
-        /// deliberately generic to prevent email enumeration; Identity error codes are logged server-side.
+        /// Registration rejected by ASP.NET Identity (password policy, invalid email). The message is
+        /// deliberately generic. A duplicate email never gets it: it is answered like a new account. Identity error codes are logged server-side.
         /// Request validation gives actionable password-policy feedback before this point.
         /// </summary>
         public static readonly Error RegistrationInvalid = new("auth_registration_invalid", "Registration failed. Please check the provided details.");
@@ -127,7 +127,6 @@ public static class ErrorMessages
         public static readonly Error NotAuthenticated = new("user_not_authenticated", "User is not authenticated.");
         public static readonly Error NotFound = new("user_not_found", "User not found.");
         public static readonly Error DeleteInvalidPassword = new("user_delete_invalid_password", "Invalid password.");
-        public static readonly Error PhoneNumberTaken = new("user_phone_number_taken", "This phone number is already in use.");
         public static readonly Error UpdateFailed = new("user_update_failed", "Failed to update profile.");
         public static readonly Error DeleteFailed = new("user_delete_failed", "Failed to delete account.");
         /// <summary>Self-deletion would leave zero platform operators. Wire code frozen for API compatibility.</summary>

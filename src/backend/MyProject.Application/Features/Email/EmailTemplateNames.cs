@@ -8,6 +8,9 @@ public static class EmailTemplateNames
     /// <summary>Email verification sent after registration.</summary>
     public const string VerifyEmail = "verify-email";
 
+    /// <summary>Notification that somebody tried to register an email that already has an account.</summary>
+    public const string AccountExists = "account-exists";
+
     /// <summary>Password reset requested by the user.</summary>
     public const string ResetPassword = "reset-password";
 

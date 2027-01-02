@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.TestHost;
@@ -9,6 +10,7 @@ using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Shared;
+using MyProject.WebApi.Shared;
 using IAuthenticationService = MyProject.Application.Features.Authentication.IAuthenticationService;
 
 namespace MyProject.Api.Tests.Controllers;
@@ -34,6 +36,9 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         return msg;
     }
 
+    /// <summary>The mocked service answers at once, so only the floor can take this long (timers may fire a little early).</summary>
+    private static void AssertTookAtLeastTheFloor(long started) =>
+        Assert.True(Stopwatch.GetElapsedTime(started) >= ResponseTimeFloor.Duration - TimeSpan.FromMilliseconds(50));
 
     #region Login
 
@@ -55,6 +60,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.NotNull(body);
         Assert.NotEmpty(body.AccessToken);
         Assert.NotEmpty(body.RefreshToken);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]
@@ -116,6 +122,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
             .Returns(true);
         _factory.AuthenticationService.Register(Arg.Any<RegisterInput>(), Arg.Any<CancellationToken>())
             .Returns(Result<Guid>.Success(userId));
+        var started = Stopwatch.GetTimestamp();
 
         var response = await _client.SendAsync(
             Post("/api/auth/register", JsonContent.Create(new { Email = "new@example.com", Password = "Password1!", CaptchaToken = "valid-token" })));
@@ -127,6 +134,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         var body = await response.Content.ReadFromJsonAsync<CreatedContract>();
         Assert.NotNull(body);
         Assert.Equal(userId, body.Id);
+        AssertTookAtLeastTheFloor(started);
     }
 
     [Fact]
@@ -148,7 +156,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
-    public async Task Register_EmailOrPhoneTaken_Returns400RegistrationInvalid()
+    public async Task Register_Rejected_Returns400RegistrationInvalid()
     {
         _factory.CaptchaService.ValidateTokenAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(true);
@@ -346,7 +354,33 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     [Fact]
     public async Task Logout_Authenticated_Returns204()
     {
+        _factory.AuthenticationService.Logout(Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
         var response = await _client.SendAsync(Post("/api/auth/logout", auth: TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_NoValidAccessToken_PassesTheRefreshTokenFromTheBody()
+    {
+        _factory.AuthenticationService.Logout("body-token", Arg.Any<CancellationToken>()).Returns(Result.Success());
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/logout", JsonContent.Create(new { RefreshToken = "body-token" })));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_NoValidAccessToken_PassesTheRefreshTokenFromTheCookie()
+    {
+        _factory.AuthenticationService.Logout("cookie-token", Arg.Any<CancellationToken>()).Returns(Result.Success());
+        var request = Post("/api/auth/logout");
+        request.Headers.Add("Cookie", $"{CookieNames.RefreshToken}=cookie-token");
+
+        var response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -354,6 +388,9 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     [Fact]
     public async Task Logout_Unauthenticated_Returns401()
     {
+        _factory.AuthenticationService.Logout(null, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.NotAuthenticated, ErrorType.Unauthorized));
+
         var response = await _client.SendAsync(Post("/api/auth/logout"));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

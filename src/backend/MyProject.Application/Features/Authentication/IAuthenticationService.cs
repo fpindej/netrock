@@ -41,7 +41,8 @@ public interface IAuthenticationService
     Task<Result<AuthenticationOutput>> CompleteTwoFactorRecoveryLoginAsync(string challengeToken, string recoveryCode, bool useCookies, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Registers a new user.
+    /// Registers a new user. A taken email succeeds too, with an id that belongs to nobody, and its owner is emailed,
+    /// to prevent user enumeration.
     /// </summary>
     /// <param name="input">The registration input.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -49,11 +50,13 @@ public interface IAuthenticationService
     Task<Result<Guid>> Register(RegisterInput input, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Logs out the current user by clearing cookies and revoking tokens.
+    /// Logs out by clearing cookies and revoking every session of the user. The user is the authenticated caller or,
+    /// when there is none (the access token expired), the owner of the refresh token.
     /// </summary>
+    /// <param name="refreshToken">The refresh token that identifies the user when the caller is not authenticated.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    Task Logout(CancellationToken cancellationToken = default);
+    /// <returns>Success, or an unauthorized failure when neither identifies a user. Cookies are cleared either way.</returns>
+    Task<Result> Logout(string? refreshToken = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Refreshes the access token using a refresh token.

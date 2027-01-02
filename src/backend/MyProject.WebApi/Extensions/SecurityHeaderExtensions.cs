@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Primitives;
+
 namespace MyProject.WebApi.Extensions;
 
 /// <summary>
@@ -40,6 +42,13 @@ internal static class SecurityHeaderExtensions
     ///       directive to <c>(self)</c> - never remove the header or use <c>*</c>.
     ///     </description>
     ///   </item>
+    ///   <item>
+    ///     <term>Cache-Control: no-store</term>
+    ///     <description>
+    ///       Only under <c>/api</c>, and only when the endpoint sets no <c>Cache-Control</c> itself. Keeps tokens
+    ///       and personal data out of browser and intermediary caches.
+    ///     </description>
+    ///   </item>
     /// </list>
     /// <para>
     ///   HSTS is not included here - it is environment-gated and applied separately
@@ -57,6 +66,21 @@ internal static class SecurityHeaderExtensions
             headers["X-Frame-Options"] = "DENY";
             headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
             headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+
+            if (context.Request.Path.StartsWithSegments("/api"))
+            {
+                // Decided when the response starts, so an endpoint that allows caching keeps its own header
+                context.Response.OnStarting(() =>
+                {
+                    if (StringValues.IsNullOrEmpty(headers.CacheControl))
+                    {
+                        headers.CacheControl = "no-store";
+                    }
+
+                    return Task.CompletedTask;
+                });
+            }
+
             await next();
         });
 

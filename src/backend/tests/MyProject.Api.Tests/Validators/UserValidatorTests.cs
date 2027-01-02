@@ -1,6 +1,7 @@
 using FluentValidation.TestHelper;
 using Microsoft.AspNetCore.Http;
 using MyProject.WebApi.Features.Authentication.Dtos.Login;
+using MyProject.WebApi.Features.Authentication.Dtos.Logout;
 using MyProject.WebApi.Features.Users.Dtos;
 using MyProject.WebApi.Features.Users.Dtos.DeleteAccount;
 using MyProject.WebApi.Features.Users.Dtos.UploadAvatar;
@@ -22,6 +23,24 @@ public class RefreshRequestValidatorTests
     [Fact]
     public void TokenTooLong_ShouldFail() =>
         _validator.TestValidate(new RefreshRequest { RefreshToken = new string('a', 501) })
+            .ShouldHaveValidationErrorFor(x => x.RefreshToken);
+}
+
+public class LogoutRequestValidatorTests
+{
+    private readonly LogoutRequestValidator _validator = new();
+
+    [Fact]
+    public void NullToken_ShouldPass() =>
+        _validator.TestValidate(new LogoutRequest()).ShouldNotHaveAnyValidationErrors();
+
+    [Fact]
+    public void ValidToken_ShouldPass() =>
+        _validator.TestValidate(new LogoutRequest { RefreshToken = "abc123" }).ShouldNotHaveAnyValidationErrors();
+
+    [Fact]
+    public void TokenTooLong_ShouldFail() =>
+        _validator.TestValidate(new LogoutRequest { RefreshToken = new string('a', 501) })
             .ShouldHaveValidationErrorFor(x => x.RefreshToken);
 }
 

@@ -19,6 +19,7 @@ using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
 
@@ -322,19 +323,14 @@ internal class AuthenticationService(
     {
         var normalizedPhone = PhoneNumberHelper.Normalize(input.PhoneNumber);
 
-        if (normalizedPhone is not null && await IsPhoneNumberTakenAsync(normalizedPhone))
-        {
-            // Same generic failure as a taken email, so the endpoint cannot be asked who owns a phone number.
-            // The dummy verification stands in for the password hashing a real creation attempt does.
-            BurnDummyPasswordVerification(input.Password);
-            logger.LogWarning("Registration rejected: {Reason}", ErrorMessages.User.PhoneNumberTaken.Code);
-            return Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid);
-        }
-
         // Identity saves the account and its role separately. Roll both back on failure so a new signup can
         // reuse the email. Each retry starts with a fresh tracker and user because Identity assigns its stamps.
         var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
+        var emailTaken = false;
+        // Chosen before anything depends on the email: version 7 ids carry their creation time, and one made later
+        // for a taken email would give the answer away
+        var userId = Guid.CreateVersion7(timeProvider.GetUtcNow());
         Result<ApplicationUser> creation;
         try
         {
@@ -354,6 +350,7 @@ internal class AuthenticationService(
 
                 var user = new ApplicationUser
                 {
+                    Id = userId,
                     UserName = input.Email,
                     Email = input.Email,
                     FirstName = input.FirstName,
@@ -370,9 +367,12 @@ internal class AuthenticationService(
 
                 if (!result.Succeeded)
                 {
-                    // Static client message prevents email enumeration; details stay server-side (codes only, no PII)
+                    // Static client message; details stay server-side (codes only, no PII)
                     logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
                         string.Join(", ", result.Errors.Select(e => e.Code)));
+                    emailTaken = result.Errors.All(e =>
+                        e.Code is nameof(IdentityErrorDescriber.DuplicateEmail)
+                            or nameof(IdentityErrorDescriber.DuplicateUserName));
                     return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegistrationInvalid);
                 }
 
@@ -391,6 +391,17 @@ internal class AuthenticationService(
                 return Result<ApplicationUser>.Success(user);
             });
         }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "UserNameIndex"
+        })
+        {
+            // A parallel registration of the same email was saved after Identity checked for duplicates
+            logger.LogWarning("Registration rejected: the email was registered by a parallel request");
+            emailTaken = true;
+            creation = Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegistrationInvalid);
+        }
         catch
         {
             // Nothing a rolled-back attempt tracked may reach a later save on the shared context
@@ -401,6 +412,15 @@ internal class AuthenticationService(
         if (creation.IsFailure)
         {
             dbContext.ChangeTracker.Clear();
+
+            if (emailTaken)
+            {
+                // Answers like a new account, or the endpoint would tell who has one. Only the owner learns of it.
+                // The id belongs to nobody.
+                await SendAccountExistsEmailAsync(input.Email);
+                return Result<Guid>.Success(userId);
+            }
+
             return Result<Guid>.Failure(creation.Error ?? ErrorMessages.Auth.RegistrationInvalid,
                 creation.ErrorType ?? ErrorType.Validation);
         }
@@ -421,18 +441,24 @@ internal class AuthenticationService(
     }
 
     /// <inheritdoc />
-    public async Task Logout(CancellationToken cancellationToken = default)
+    public async Task<Result> Logout(string? refreshToken = null, CancellationToken cancellationToken = default)
     {
-        // Get user ID before clearing cookies
-        var userId = userContext.UserId;
+        // An expired access token must not keep the session alive, so the refresh token identifies the user instead.
+        // Nothing here observes the request's token: a client that disconnects early is signed out all the same.
+        var userId = userContext.UserId
+            ?? await tokenSessionService.FindSessionUserIdAsync(refreshToken);
 
         tokenSessionService.DeleteAuthCookies();
 
-        if (userId.HasValue)
+        if (!userId.HasValue)
         {
-            await auditService.LogAsync(AuditActions.Logout, userId: userId.Value, ct: CancellationToken.None);
-            await tokenSessionService.RevokeUserTokensAsync(userId.Value);
+            return Result.Failure(ErrorMessages.Auth.NotAuthenticated, ErrorType.Unauthorized);
         }
+
+        await auditService.LogAsync(AuditActions.Logout, userId: userId.Value, ct: CancellationToken.None);
+        await tokenSessionService.RevokeUserTokensAsync(userId.Value);
+
+        return Result.Success();
     }
 
     /// <inheritdoc />
@@ -926,7 +952,7 @@ internal class AuthenticationService(
     /// <summary>
     /// Verifies the candidate password against a throwaway hash so that the response timing of an
     /// anonymous auth endpoint matches a real password hash and does not reveal account state
-    /// (login: unknown, passwordless or locked account; register: taken phone number). Uses the password
+    /// (login: unknown, passwordless or locked account). Uses the password
     /// hasher configured in DI (via <see cref="UserManager{TUser}.PasswordHasher"/>) so the
     /// dummy verification always matches the real work factor.
     /// </summary>
@@ -972,6 +998,16 @@ internal class AuthenticationService(
         templatedEmailSender.SendSafeAsync(EmailTemplateNames.VerifyEmail, email.Model, email.To, CancellationToken.None);
 
     /// <summary>
+    /// Tells the owner of an email that somebody tried to register it again. Not cancellable.
+    /// </summary>
+    private Task SendAccountExistsEmailAsync(string email)
+    {
+        var frontendUrl = _emailOptions.FrontendBaseUrl.TrimEnd('/');
+        var model = new AccountExistsModel($"{frontendUrl}/login", $"{frontendUrl}/forgot-password");
+        return templatedEmailSender.SendSafeAsync(EmailTemplateNames.AccountExists, model, email, CancellationToken.None);
+    }
+
+    /// <summary>
     /// Sends the one-time "account temporarily locked" email after a failed sign-in trips the lockout.
     /// </summary>
     private async Task SendAccountLockedEmailAsync(ApplicationUser user, CancellationToken cancellationToken)
@@ -986,14 +1022,5 @@ internal class AuthenticationService(
         var model = new AccountLockedModel(
             userManager.Options.Lockout.DefaultLockoutTimeSpan.ToHumanReadable(), forgotPasswordUrl);
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AccountLocked, model, user.Email, cancellationToken);
-    }
-
-    /// <summary>
-    /// Checks whether any existing user already has the given normalized phone number.
-    /// </summary>
-    private async Task<bool> IsPhoneNumberTakenAsync(string normalizedPhone)
-    {
-        return await userManager.Users
-            .AnyAsync(u => u.PhoneNumber != null && u.PhoneNumber == normalizedPhone);
     }
 }
